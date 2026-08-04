@@ -100,6 +100,38 @@
     value: "{{ devbox_git_user_email }}"
   when: devbox_git_user_email != ""
 
+- name: Generate devbox SSH keypair for GitHub access
+  community.crypto.openssh_keypair:
+    path: /root/.ssh/id_ed25519
+    type: ed25519
+    comment: "{{ devbox_git_user_email | default(ansible_hostname, true) }} (devbox)"
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Scan GitHub's SSH host keys
+  command: ssh-keyscan -t rsa,ed25519 github.com
+  register: devbox_github_hostkeys
+  changed_when: false
+
+- name: Trust GitHub's SSH host keys
+  known_hosts:
+    name: github.com
+    key: "{{ item }}"
+    path: /root/.ssh/known_hosts
+  loop: "{{ devbox_github_hostkeys.stdout_lines }}"
+
+- name: Read devbox's public SSH key
+  slurp:
+    src: /root/.ssh/id_ed25519.pub
+  register: devbox_ssh_pubkey
+
+- name: Display devbox's public SSH key for GitHub
+  debug:
+    msg: >-
+      Add this key at https://github.com/settings/keys (New SSH key) so devbox can clone over
+      SSH: {{ devbox_ssh_pubkey.content | b64decode | trim }}
+
 - name: Install NFS server
   apt:
     name: nfs-kernel-server
