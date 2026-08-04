@@ -108,10 +108,13 @@ cd terraform/titan && terraform apply
 
 ## Dev box
 
-`devbox` is a personal .NET development LXC on Titan (10.0.40.10, 4 cores/12GB/100GB), so
+`devbox` is a personal .NET development VM on Titan (10.0.40.10, 4 cores/12GB/64GB), so
 Rider (JetBrains Gateway) and VS Code (Remote-SSH) give the same environment from both an
-arm64 Mac and an x64 workstation without syncing files between them. Provision it like any
-other Titan LXC:
+arm64 Mac and an x64 workstation without syncing files between them. It's a VM rather than
+an LXC (unlike the rest of Titan's workloads) because it needs both nested Docker
+(Testcontainers) and a kernel NFS server, and NFS server support doesn't work inside an LXC
+container — even privileged — without giving up most of the isolation LXC exists for.
+Provision it from a Debian cloud image:
 
 ```bash
 cd terraform/titan && terraform apply
@@ -119,11 +122,19 @@ ansible-playbook playbooks/devbox.yml
 ```
 
 The role installs Docker (for Testcontainers), the .NET SDKs listed in
-`devbox_dotnet_versions` (currently 9.0 and 10.0), and zsh/oh-my-zsh with your git identity
+`devbox_dotnet_versions` (currently 9.0 and 10.0), zsh/oh-my-zsh with your git identity
 set from `devbox_git_user_name`/`devbox_git_user_email` in
-`inventory/host_vars/devbox/vars.yml`. It's reachable directly at 10.0.40.10 on the LAN, or
-from anywhere via the existing Tailscale subnet router (see `playbooks/tailscale.yml`) —
-no Tailscale client is installed on devbox itself.
+`inventory/host_vars/devbox/vars.yml`, and an NFSv4-only export of `devbox_nfs_export_path`
+(default `/root`) for Finder-level folder access — restricted by ufw to
+`devbox_nfs_allowed_hosts` (also in `inventory/host_vars/devbox/vars.yml`; defaults to the
+same client machines already trusted for direct postgres access — add your machine's IP if
+it's not one of those). It's reachable directly at 10.0.40.10 on the LAN, or from anywhere
+via the existing Tailscale subnet router (see `playbooks/tailscale.yml`) — no Tailscale
+client is installed on devbox itself. It also resolves internally at
+`dev.host.internal.thespragg.dev` (direct to the VM, not through Caddy — devbox doesn't run a
+web service to proxy), and is pre-added to `postgres_allowed_hosts` in
+`inventory/host_vars/postgres/vars.yml` so local dev work can reach the shared postgres
+without another Ansible run.
 
 **Client-side setup (per machine, not Ansible-managed):**
 
@@ -137,7 +148,15 @@ Host devbox
 ```
 
 For Finder-level folder access (in addition to editing through Rider/VS Code, which needs
-none of this), mount it over SSHFS:
+none of this), mount the NFS export:
+```bash
+mkdir -p ~/devbox
+sudo mount -t nfs -o vers=4,resvport 10.0.40.10:/root ~/devbox
+# Unmount with: sudo umount ~/devbox
+```
+
+If NFS ports aren't reachable (e.g. off-LAN without Tailscale), SSHFS works over plain SSH
+instead:
 ```bash
 brew install --cask macfuse
 brew install gromgit/fuse/sshfs-mac

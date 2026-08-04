@@ -99,3 +99,45 @@
     scope: global
     value: "{{ devbox_git_user_email }}"
   when: devbox_git_user_email != ""
+
+- name: Install NFS server
+  apt:
+    name: nfs-kernel-server
+    state: present
+
+# NFSv3 needs rpcbind/mountd/statd on top of 2049, each on its own
+# (potentially shifting) port. Pinning to v4-only keeps the firewall rule
+# below to a single, fixed port.
+- name: Restrict nfsd to NFSv4 only
+  community.general.ini_file:
+    path: /etc/nfs.conf
+    section: nfsd
+    option: vers3
+    value: "n"
+    mode: '0644'
+  notify: Restart nfs-kernel-server
+
+- name: Configure NFS export
+  template:
+    src: exports.j2
+    dest: /etc/exports
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload NFS exports
+
+- name: Ensure nfs-kernel-server is started and enabled
+  systemd:
+    name: nfs-kernel-server
+    state: started
+    enabled: yes
+
+# no_root_squash + IP allowlist (not auth) matches this repo's usual posture
+# for personal, single-user services - see goaly's ufw comment.
+- name: Allow NFS through firewall
+  ufw:
+    rule: allow
+    port: "2049"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ devbox_nfs_allowed_hosts }}"

@@ -3,3 +3,6 @@ devbox_dotnet_versions:
 
 devbox_git_user_name: ""
 devbox_git_user_email: ""
+
+devbox_nfs_export_path: /root
+devbox_nfs_allowed_hosts: []
