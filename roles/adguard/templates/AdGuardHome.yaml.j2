@@ -5,14 +5,20 @@ dns:
   bind_hosts:
     - 0.0.0.0
   port: 53
+  ratelimit: {{ adguard_ratelimit }}
   upstream_dns:
 {% for dns in adguard_upstream_dns %}
     - "{{ dns }}"
 {% endfor %}
+  upstream_mode: {{ adguard_upstream_mode }}
   bootstrap_dns:
 {% for dns in adguard_bootstrap_dns %}
     - {{ dns }}
 {% endfor %}
+
+querylog:
+  enabled: true
+  interval: {{ adguard_querylog_interval }}
 
 filtering:
 {% if adguard_rewrites %}

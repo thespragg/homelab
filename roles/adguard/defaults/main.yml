@@ -2,6 +2,11 @@ adguard_version: "0.107.62"
 adguard_install_dir: /opt/AdGuardHome
 adguard_upstream_dns:
   - 1.1.1.1
+adguard_upstream_mode: load_balance
+# 0 disables AdGuard's per-subnet QPS limit (default 20/s silently drops burst
+# traffic from an entire /24 - trusted LAN sits behind our own firewall)
+adguard_ratelimit: 0
+adguard_querylog_interval: 72h
 adguard_bootstrap_dns:
   - 9.9.9.9
   - 149.112.112.112
