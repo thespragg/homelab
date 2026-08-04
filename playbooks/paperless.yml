@@ -1,6 +1,33 @@
+# keyctl is only settable by root@pam, not the terraform API token, so it's
+# applied here instead (see the note in terraform/titan/paperless.tf).
+- name: Enable keyctl on the paperless container
+  hosts: titan
+  become: true
+  tasks:
+    - name: Check current container features
+      command: "pct config {{ proxmox_paperless_container_id }}"
+      register: paperless_current_config
+      changed_when: false
+
+    - name: Set keyctl feature flag
+      command: "pct set {{ proxmox_paperless_container_id }} --features nesting=1,keyctl=1"
+      when: "'keyctl=1' not in paperless_current_config.stdout"
+      register: paperless_features
+
+    - name: Restart container to apply feature flags
+      command: "pct reboot {{ proxmox_paperless_container_id }}"
+      when: paperless_features is changed
+
 - name: Deploy Paperless-ngx
   hosts: paperless
   become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait for host to be reachable
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+    - name: Gather facts
+      ansible.builtin.setup:
   roles:
     - common
     - paperless

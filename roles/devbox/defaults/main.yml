@@ -1,0 +1,5 @@
+devbox_dotnet_versions:
+  - "9.0"
+
+devbox_git_user_name: ""
+devbox_git_user_email: ""

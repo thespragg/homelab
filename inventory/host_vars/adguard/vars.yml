@@ -20,6 +20,8 @@ adguard_rewrites:
     answer: "10.0.40.8"
   - domain: "paperless.host.internal.thespragg.dev"
     answer: "10.0.40.9"
+  - domain: "goaly.host.internal.thespragg.dev"
+    answer: "10.0.40.11"
   - domain: "titan.host.internal.thespragg.dev"
     answer: "10.0.40.200"
   - domain: "apollo.internal.thespragg.dev"
@@ -37,6 +39,8 @@ adguard_rewrites:
   - domain: "immich.internal.thespragg.dev"
     answer: "10.0.40.4"
   - domain: "router.internal.thespragg.dev"
+    answer: "10.0.40.4"
+  - domain: "goaly.internal.thespragg.dev"
     answer: "10.0.40.4"
 
 adguard_user_rules:

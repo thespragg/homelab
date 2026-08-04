@@ -1,0 +1,143 @@
+- name: Read local git revision of the Goaly repo
+  command: git rev-parse --short HEAD
+  args:
+    chdir: "{{ goaly_repo_dir }}"
+  delegate_to: localhost
+  become: false
+  register: goaly_git_sha
+  changed_when: false
+
+- name: Set release version
+  set_fact:
+    goaly_version: "{{ lookup('pipe', 'date +%Y%m%d') }}-{{ goaly_git_sha.stdout }}"
+
+- name: Build release tarball locally
+  command: "{{ goaly_repo_dir }}/scripts/build-release.sh {{ goaly_version }}"
+  args:
+    creates: "{{ goaly_repo_dir }}/release/goaly-{{ goaly_version }}.tar.gz"
+  delegate_to: localhost
+  become: false
+
+- name: Create apt keyrings directory
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
+- name: Download nodesource apt key
+  get_url:
+    url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+    dest: /etc/apt/keyrings/nodesource.asc
+    mode: '0644'
+
+- name: Add nodesource apt repository
+  deb822_repository:
+    name: nodesource
+    types: deb
+    uris: "https://deb.nodesource.com/node_{{ goaly_node_major }}.x"
+    suites: nodistro
+    components: main
+    signed_by: /etc/apt/keyrings/nodesource.asc
+    state: present
+    enabled: yes
+
+- name: Install nodejs
+  apt:
+    name: nodejs
+    state: present
+    update_cache: yes
+
+- name: Create goaly group
+  group:
+    name: "{{ goaly_user }}"
+    system: yes
+
+- name: Create goaly user
+  user:
+    name: "{{ goaly_user }}"
+    group: "{{ goaly_user }}"
+    system: yes
+    shell: /usr/sbin/nologin
+    home: "{{ goaly_app_dir }}"
+    create_home: no
+
+- name: Create goaly directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - "{{ goaly_app_dir }}"
+    - "{{ goaly_app_dir }}/releases"
+    - /etc/goaly
+
+- name: Place environment file
+  template:
+    src: goaly.env.j2
+    dest: /etc/goaly/goaly.env
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  notify: Restart goaly
+
+- name: Install release
+  unarchive:
+    src: "{{ goaly_repo_dir }}/release/goaly-{{ goaly_version }}.tar.gz"
+    dest: "{{ goaly_app_dir }}/releases"
+    owner: root
+    group: "{{ goaly_user }}"
+    creates: "{{ goaly_app_dir }}/releases/goaly-{{ goaly_version }}"
+
+- name: Point current symlink at this release
+  file:
+    src: "{{ goaly_app_dir }}/releases/goaly-{{ goaly_version }}"
+    dest: "{{ goaly_app_dir }}/current"
+    state: link
+  notify: Restart goaly
+
+- name: Place systemd unit
+  template:
+    src: goaly.service.j2
+    dest: /etc/systemd/system/goaly.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart goaly
+
+- name: Ensure goaly is started and enabled
+  systemd:
+    name: goaly
+    state: started
+    enabled: yes
+    daemon_reload: yes
+
+- name: Allow goaly through firewall
+  ufw:
+    rule: allow
+    port: "{{ goaly_port }}"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ goaly_allowed_hosts }}"
+
+- name: Restart goaly if needed before health check
+  meta: flush_handlers
+
+- name: Wait for goaly health check
+  uri:
+    url: "http://127.0.0.1:{{ goaly_port }}/api/health"
+  register: goaly_health
+  until: goaly_health.status == 200
+  retries: 15
+  delay: 2
+
+- name: List releases eligible for pruning
+  shell: "ls -1t {{ goaly_app_dir }}/releases | tail -n +{{ goaly_releases_keep + 1 }}"
+  register: goaly_old_releases
+  changed_when: false
+
+- name: Prune old releases
+  file:
+    path: "{{ goaly_app_dir }}/releases/{{ item }}"
+    state: absent
+  loop: "{{ goaly_old_releases.stdout_lines }}"

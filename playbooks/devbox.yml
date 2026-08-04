@@ -1,0 +1,33 @@
+# keyctl is only settable by root@pam, not the terraform API token, so it's
+# applied here instead (see the note in terraform/titan/devbox.tf).
+- name: Enable keyctl on the devbox container
+  hosts: titan
+  become: true
+  tasks:
+    - name: Check current container features
+      command: "pct config {{ proxmox_devbox_container_id }}"
+      register: devbox_current_config
+      changed_when: false
+
+    - name: Set keyctl feature flag
+      command: "pct set {{ proxmox_devbox_container_id }} --features nesting=1,keyctl=1"
+      when: "'keyctl=1' not in devbox_current_config.stdout"
+      register: devbox_features
+
+    - name: Restart container to apply feature flags
+      command: "pct reboot {{ proxmox_devbox_container_id }}"
+      when: devbox_features is changed
+
+- name: Deploy dev box
+  hosts: devbox
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait for host to be reachable
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+    - name: Gather facts
+      ansible.builtin.setup:
+  roles:
+    - common
+    - devbox

@@ -1,0 +1,101 @@
+- name: Install docker dependencies
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present
+    update_cache: yes
+
+- name: Create docker apt keyrings directory
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
+- name: Download docker apt key
+  get_url:
+    url: https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: '0644'
+
+- name: Add docker apt repository
+  deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/{{ ansible_distribution | lower }}
+    suites: "{{ ansible_distribution_release }}"
+    components: stable
+    signed_by: /etc/apt/keyrings/docker.asc
+    state: present
+    enabled: yes
+
+- name: Install docker
+  apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+    update_cache: yes
+
+- name: Ensure docker is started and enabled
+  systemd:
+    name: docker
+    state: started
+    enabled: yes
+
+- name: Add Microsoft package repository
+  apt:
+    deb: "https://packages.microsoft.com/config/debian/{{ ansible_distribution_major_version }}/packages-microsoft-prod.deb"
+
+- name: Install .NET SDKs
+  apt:
+    name: "{{ devbox_dotnet_versions | map('regex_replace', '^(.*)$', 'dotnet-sdk-\\1') | list }}"
+    state: present
+    update_cache: yes
+
+- name: Install zsh
+  apt:
+    name: zsh
+    state: present
+
+- name: Clone oh-my-zsh
+  git:
+    repo: https://github.com/ohmyzsh/ohmyzsh.git
+    dest: /root/.oh-my-zsh
+    depth: 1
+
+- name: Check for existing .zshrc
+  stat:
+    path: /root/.zshrc
+  register: devbox_zshrc
+
+- name: Install default .zshrc from oh-my-zsh template
+  copy:
+    src: /root/.oh-my-zsh/templates/zshrc.zsh-template
+    dest: /root/.zshrc
+    remote_src: yes
+    mode: '0644'
+  when: not devbox_zshrc.stat.exists
+
+- name: Set root's shell to zsh
+  user:
+    name: root
+    shell: /usr/bin/zsh
+
+- name: Configure git user.name
+  community.general.git_config:
+    name: user.name
+    scope: global
+    value: "{{ devbox_git_user_name }}"
+  when: devbox_git_user_name != ""
+
+- name: Configure git user.email
+  community.general.git_config:
+    name: user.email
+    scope: global
+    value: "{{ devbox_git_user_email }}"
+  when: devbox_git_user_email != ""

@@ -4,9 +4,15 @@ resource "proxmox_virtual_environment_container" "paperless" {
 
   unprivileged = true
 
+  # keyctl (unlike nesting) can only be set by root@pam, not by the terraform
+  # API token, so Ansible manages it via pct (playbooks/paperless.yml) like
+  # Apollo's tailscale/unifi containers.
   features {
     nesting = true
-    keyctl  = true
+  }
+
+  lifecycle {
+    ignore_changes = [features]
   }
 
   operating_system {

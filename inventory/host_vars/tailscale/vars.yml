@@ -1,0 +1,10 @@
+tailscale_auth_key: "{{ vault_tailscale_auth_key }}"
+
+# This node sits on the trusted LAN (10.0.20.0/24), which the firewall allows
+# to reach every internal network, so it can route the tailnet to all of them.
+tailscale_advertise_routes:
+  - 10.0.10.0/24
+  - 10.0.20.0/24
+  - 10.0.30.0/24
+  - 10.0.40.0/24
+  - 10.0.50.0/24

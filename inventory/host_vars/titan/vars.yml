@@ -1,6 +1,10 @@
 immich_upload_location: /data/immich
 immich_db_data_location: /data/immich/postgres
 
+proxmox_paperless_container_id: 123
+proxmox_devbox_container_id: 124
+proxmox_goaly_container_id: 125
+
 restic_jobs:
   - name: immich
     type: filesystem

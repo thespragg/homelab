@@ -1,0 +1,27 @@
+# Device passthrough is root@pam-only in the Proxmox API, so the tun device
+# is added here on the host instead of in Terraform.
+- name: Pass /dev/net/tun through to the Tailscale container
+  hosts: proxmox
+  become: true
+  tasks:
+    - name: Add tun device to container config
+      lineinfile:
+        path: "/etc/pve/lxc/{{ proxmox_tailscale_container_id }}.conf"
+        regexp: '^dev0:'
+        line: "dev0: /dev/net/tun"
+      register: tailscale_tun_device
+
+    - name: Restart container to apply device passthrough
+      command: "pct reboot {{ proxmox_tailscale_container_id }}"
+      when: tailscale_tun_device.changed
+
+- name: Configure Tailscale subnet router
+  hosts: vpn
+  become: true
+  pre_tasks:
+    - name: Wait for host to be reachable
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+  roles:
+    - common
+    - tailscale

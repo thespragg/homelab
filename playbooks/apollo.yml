@@ -3,3 +3,4 @@
 - import_playbook: adguard.yml
 - import_playbook: unifi.yml
 - import_playbook: caddy.yml
+- import_playbook: tailscale.yml

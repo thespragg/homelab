@@ -1,7 +1,10 @@
 postgres_allowed_hosts:
   - 10.0.40.9
+  - 10.0.40.11
   - 10.0.20.118
   - 10.0.20.102
+  - 10.0.20.124
+  - 10.0.40.25
 
 postgres_databases:
   - name: osrs_clan_bot
@@ -13,6 +16,9 @@ postgres_databases:
   - name: planr
     user: planr_app
     password: "{{ vault_planr_db_password }}"
+  - name: goaly
+    user: goaly_user
+    password: "{{ vault_goaly_db_password }}"
 
 restic_jobs:
   - name: osrs-clan-bot

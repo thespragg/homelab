@@ -2,3 +2,5 @@
 - import_playbook: paperless.yml
 - import_playbook: monitoring.yml
 - import_playbook: osrs-clan-bot.yml
+- import_playbook: devbox.yml
+- import_playbook: goaly.yml

@@ -1,0 +1,78 @@
+- name: Add Tailscale signing key
+  get_url:
+    url: "https://pkgs.tailscale.com/stable/debian/{{ ansible_distribution_release }}.noarmor.gpg"
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    mode: '0644'
+
+- name: Add Tailscale apt repository
+  copy:
+    dest: /etc/apt/sources.list.d/tailscale.list
+    content: "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian {{ ansible_distribution_release }} main\n"
+    mode: '0644'
+  register: tailscale_repo
+
+- name: Install Tailscale
+  apt:
+    name: tailscale
+    state: present
+    update_cache: "{{ tailscale_repo.changed }}"
+
+- name: Enable IP forwarding for subnet routing
+  sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/99-tailscale.conf
+    reload: true
+  loop:
+    - net.ipv4.ip_forward
+    - net.ipv6.conf.all.forwarding
+
+- name: Enable and start tailscaled
+  systemd:
+    name: tailscaled
+    enabled: yes
+    state: started
+
+- name: Allow traffic in from the tailnet
+  ufw:
+    rule: allow
+    direction: in
+    interface: tailscale0
+
+- name: Allow Tailscale direct connections
+  ufw:
+    rule: allow
+    port: "41641"
+    proto: udp
+
+- name: Allow tailnet traffic to be forwarded to local subnets
+  ufw:
+    rule: allow
+    route: true
+    interface_in: tailscale0
+
+- name: Check Tailscale status
+  command: tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: false
+
+- name: Authenticate to the tailnet
+  command: >-
+    tailscale up
+    --auth-key={{ tailscale_auth_key }}
+    --hostname={{ tailscale_hostname }}
+    --advertise-routes={{ tailscale_advertise_routes | join(',') }}
+  when: tailscale_status.rc != 0 or (tailscale_status.stdout | from_json).BackendState != 'Running'
+  no_log: true
+
+- name: Read Tailscale preferences
+  command: tailscale debug prefs
+  register: tailscale_prefs
+  changed_when: false
+
+- name: Update advertised routes
+  command: tailscale set --advertise-routes={{ tailscale_advertise_routes | join(',') }}
+  when: >-
+    ((tailscale_prefs.stdout | from_json).AdvertiseRoutes or []) | sort
+    != tailscale_advertise_routes | sort

@@ -96,6 +96,7 @@ ansible-playbook playbooks/osrs-clan-bot.yml
 ansible-playbook playbooks/postgres.yml
 ansible-playbook playbooks/paperless.yml
 ansible-playbook playbooks/monitoring.yml
+ansible-playbook playbooks/goaly.yml
 ansible-playbook playbooks/caddy.yml
 cd terraform/apollo && terraform apply
 ```
@@ -104,6 +105,69 @@ Terraform — provision LXCs on Titan:
 ```bash
 cd terraform/titan && terraform apply
 ```
+
+## Dev box
+
+`devbox` is a personal .NET development LXC on Titan (10.0.40.10, 4 cores/12GB/100GB), so
+Rider (JetBrains Gateway) and VS Code (Remote-SSH) give the same environment from both an
+arm64 Mac and an x64 workstation without syncing files between them. Provision it like any
+other Titan LXC:
+
+```bash
+cd terraform/titan && terraform apply
+ansible-playbook playbooks/devbox.yml
+```
+
+The role installs Docker (for Testcontainers), the .NET SDKs listed in
+`devbox_dotnet_versions` (currently 9.0 and 10.0), and zsh/oh-my-zsh with your git identity
+set from `devbox_git_user_name`/`devbox_git_user_email` in
+`inventory/host_vars/devbox/vars.yml`. It's reachable directly at 10.0.40.10 on the LAN, or
+from anywhere via the existing Tailscale subnet router (see `playbooks/tailscale.yml`) —
+no Tailscale client is installed on devbox itself.
+
+**Client-side setup (per machine, not Ansible-managed):**
+
+Add an SSH alias so both Rider Gateway and VS Code Remote-SSH can just target `devbox`:
+```
+# ~/.ssh/config
+Host devbox
+    HostName 10.0.40.10
+    User root
+    IdentityFile ~/.ssh/id_ed25519
+```
+
+For Finder-level folder access (in addition to editing through Rider/VS Code, which needs
+none of this), mount it over SSHFS:
+```bash
+brew install --cask macfuse
+brew install gromgit/fuse/sshfs-mac
+# Approve the macFUSE system extension in System Settings > Privacy & Security, then reboot if prompted.
+
+mkdir -p ~/devbox
+sshfs devbox:/root ~/devbox -o volname=devbox,reconnect,ServerAliveInterval=15,ServerAliveCountMax=3
+# Unmount with: umount ~/devbox
+```
+
+## Goaly
+
+`goaly` is a personal time-and-earnings tracker (Node/Express, from the `../Goaly` repo)
+in its own LXC on Titan (10.0.40.11, 1 core/1GB/8GB). It uses the shared Postgres LXC —
+the `goaly` database/user are declared in `inventory/host_vars/postgres/vars.yml`, and the
+same `vault_goaly_db_password` lives in both the postgres and goaly vaults. Provision it
+like any other Titan LXC:
+
+```bash
+cd terraform/titan && terraform apply
+ansible-playbook playbooks/goaly.yml
+```
+
+The playbook builds the release tarball locally from the checkout at `goaly_repo_dir`
+(default `../Goaly` next to this repo; needs Node 22 + pnpm on your machine) via Goaly's
+`scripts/build-release.sh`, ships it to `/opt/goaly/releases/`, flips the `current`
+symlink, and restarts the systemd unit — re-running it deploys the latest local commit.
+Rollback is repointing the symlink at an older release and `systemctl restart goaly`.
+The app has no auth, so ufw only admits Caddy: it's served at
+`https://goaly.internal.thespragg.dev` (Caddy + AdGuard rewrite), not directly.
 
 ## OPNsense web UI
 

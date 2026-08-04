@@ -32,3 +32,5 @@ caddy_proxies:
     tls_insecure_skip_verify: true
   - name: immich
     backend: "10.0.40.200:2283"
+  - name: goaly
+    backend: "10.0.40.11:3001"
