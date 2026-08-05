@@ -231,6 +231,7 @@
         option_data:
           routers: "{{ item.gateway }}"
           domain_name_servers: "{{ item.dns | default(opnsense_dhcp_dns) }}"
+          domain_name: "{{ item.domain | default(opnsense_dhcp_domain) }}"
         description: "{{ item.description }}"
     status_code: 200
   loop: "{{ opnsense_dhcp_subnets }}"
@@ -262,6 +263,7 @@
         option_data:
           routers: "{{ item.gateway }}"
           domain_name_servers: "{{ item.dns | default(opnsense_dhcp_dns) }}"
+          domain_name: "{{ item.domain | default(opnsense_dhcp_domain) }}"
         description: "{{ item.description }}"
     status_code: 200
   loop: "{{ opnsense_dhcp_subnets }}"

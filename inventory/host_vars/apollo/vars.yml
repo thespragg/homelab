@@ -61,6 +61,7 @@ opnsense_unbound_forwarding_enabled: "0"
 
 opnsense_dhcp_interfaces: "lan,opt3,opt4,opt5"
 opnsense_dhcp_dns: 10.0.40.3  # AdGuard
+opnsense_dhcp_domain: host.internal.thespragg.dev  # DHCP search suffix, so bare hostnames complete against the direct-host namespace, not the Caddy-proxied one
 opnsense_dhcp_subnets:
   - description: Devices
     subnet: 10.0.20.0/24
