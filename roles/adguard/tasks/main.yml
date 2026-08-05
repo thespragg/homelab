@@ -5,11 +5,25 @@
     remote_src: yes
     creates: "{{ adguard_install_dir }}/AdGuardHome"
 
-- name: Place AdGuard Home config
+- name: Check for existing AdGuard Home config
+  stat:
+    path: "{{ adguard_install_dir }}/AdGuardHome.yaml"
+  register: adguard_config_stat
+
+# AdGuard Home rewrites its own config file on every start, expanding it far
+# beyond this template's fields (tls, querylog, statistics, dhcp, clients,
+# log, os, extra dns/filtering tuning) and bumping schema_version as it goes.
+# Re-templating the file after that point would silently discard all of that
+# live state and downgrade the schema. So this only writes the file once, at
+# first install - after that, DNS rewrites and user rules are reconciled
+# incrementally through AdGuard's own HTTP API below, which leaves every
+# other section of the live config alone.
+- name: Place initial AdGuard Home config (first install only)
   template:
     src: AdGuardHome.yaml.j2
     dest: "{{ adguard_install_dir }}/AdGuardHome.yaml"
     mode: '0600'
+  when: not adguard_config_stat.stat.exists
   notify: Restart AdGuard Home
 
 - name: Place AdGuard Home systemd service
@@ -61,3 +75,65 @@
     enabled: yes
     daemon_reload: yes
     state: started
+
+- name: Wait for AdGuard Home admin API
+  wait_for:
+    host: 127.0.0.1
+    port: 3000
+    delay: 1
+    timeout: 60
+
+# From here on, adguard_rewrites/adguard_user_rules are reconciled against
+# the live config through the API instead of by re-templating the whole
+# file - see the comment above the initial-config task for why.
+- name: Get current AdGuard DNS rewrites
+  uri:
+    url: "http://127.0.0.1:3000/control/rewrite/list"
+    method: GET
+    return_content: yes
+  register: adguard_current_rewrites
+
+- name: Add missing AdGuard DNS rewrites
+  uri:
+    url: "http://127.0.0.1:3000/control/rewrite/add"
+    method: POST
+    body_format: json
+    body:
+      domain: "{{ item.domain }}"
+      answer: "{{ item.answer }}"
+    status_code: 200
+  loop: "{{ adguard_rewrites }}"
+  loop_control:
+    label: "{{ item.domain }}"
+  when: item not in (adguard_current_rewrites.json | default([]))
+
+- name: Remove AdGuard DNS rewrites no longer defined in adguard_rewrites
+  uri:
+    url: "http://127.0.0.1:3000/control/rewrite/delete"
+    method: POST
+    body_format: json
+    body:
+      domain: "{{ item.domain }}"
+      answer: "{{ item.answer }}"
+    status_code: 200
+  loop: "{{ adguard_current_rewrites.json | default([]) }}"
+  loop_control:
+    label: "{{ item.domain }}"
+  when: item not in adguard_rewrites
+
+- name: Get current AdGuard filtering status
+  uri:
+    url: "http://127.0.0.1:3000/control/filtering/status"
+    method: GET
+    return_content: yes
+  register: adguard_current_filtering
+
+- name: Sync AdGuard user rules
+  uri:
+    url: "http://127.0.0.1:3000/control/filtering/set_rules"
+    method: POST
+    body_format: json
+    body:
+      rules: "{{ adguard_user_rules }}"
+    status_code: 200
+  when: (adguard_current_filtering.json.user_rules | default([])) != adguard_user_rules
