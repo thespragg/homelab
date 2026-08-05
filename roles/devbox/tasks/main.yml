@@ -132,6 +132,122 @@
       Add this key at https://github.com/settings/keys (New SSH key) so devbox can clone over
       SSH: {{ devbox_ssh_pubkey.content | b64decode | trim }}
 
+- name: Install OpenJDK 17 (required by Android SDK tooling)
+  apt:
+    name: openjdk-17-jdk
+    state: present
+
+- name: Check whether the Android SDK command-line tools are already installed
+  stat:
+    path: "{{ devbox_android_sdk_dir }}/cmdline-tools/latest/bin/sdkmanager"
+  register: devbox_android_cmdline_tools_installed
+
+- name: Download Android SDK command-line tools
+  get_url:
+    url: "https://dl.google.com/android/repository/commandlinetools-linux-{{ devbox_android_cmdline_tools_version }}_latest.zip"
+    dest: /tmp/android-cmdline-tools.zip
+    checksum: "sha256:{{ devbox_android_cmdline_tools_sha256 }}"
+    mode: '0644'
+  when: not devbox_android_cmdline_tools_installed.stat.exists
+
+- name: Extract Android SDK command-line tools
+  unarchive:
+    src: /tmp/android-cmdline-tools.zip
+    dest: /tmp
+    remote_src: yes
+  when: not devbox_android_cmdline_tools_installed.stat.exists
+
+# sdkmanager insists the tools live under cmdline-tools/<name>/, not directly
+# under cmdline-tools/ - "latest" is Google's own recommended directory name.
+- name: Ensure Android SDK "latest" cmdline-tools directory exists
+  file:
+    path: "{{ devbox_android_sdk_dir }}/cmdline-tools/latest"
+    state: directory
+    mode: '0755'
+  when: not devbox_android_cmdline_tools_installed.stat.exists
+
+- name: Install Android SDK command-line tools into place
+  command: cp -r /tmp/cmdline-tools/. {{ devbox_android_sdk_dir }}/cmdline-tools/latest
+  when: not devbox_android_cmdline_tools_installed.stat.exists
+
+- name: Clean up downloaded command-line tools archive
+  file:
+    path: /tmp/android-cmdline-tools.zip
+    state: absent
+  when: not devbox_android_cmdline_tools_installed.stat.exists
+
+- name: Clean up extracted command-line tools staging directory
+  file:
+    path: /tmp/cmdline-tools
+    state: absent
+  when: not devbox_android_cmdline_tools_installed.stat.exists
+
+- name: Accept Android SDK licenses
+  shell: yes | {{ devbox_android_sdk_dir }}/cmdline-tools/latest/bin/sdkmanager --licenses --sdk_root={{ devbox_android_sdk_dir }}
+  environment:
+    JAVA_HOME: "{{ devbox_java_home }}"
+  args:
+    creates: "{{ devbox_android_sdk_dir }}/licenses/android-sdk-license"
+  changed_when: false
+
+- name: Install Android SDK platform-tools, platform and build-tools
+  command: >
+    {{ devbox_android_sdk_dir }}/cmdline-tools/latest/bin/sdkmanager
+    --sdk_root={{ devbox_android_sdk_dir }}
+    "platform-tools" "platforms;android-{{ devbox_android_platform }}" "build-tools;{{ devbox_android_build_tools_version }}"
+  environment:
+    JAVA_HOME: "{{ devbox_java_home }}"
+  args:
+    creates: "{{ devbox_android_sdk_dir }}/platform-tools/adb"
+
+- name: Clone Flutter SDK ({{ devbox_flutter_channel }} channel)
+  git:
+    repo: https://github.com/flutter/flutter.git
+    dest: "{{ devbox_flutter_dir }}"
+    version: "{{ devbox_flutter_channel }}"
+    depth: 1
+
+- name: Point Flutter at the Android SDK
+  command: "{{ devbox_flutter_dir }}/bin/flutter config --android-sdk {{ devbox_android_sdk_dir }}"
+  environment:
+    JAVA_HOME: "{{ devbox_java_home }}"
+  changed_when: false
+
+- name: Pre-cache Flutter Android build artifacts
+  command: "{{ devbox_flutter_dir }}/bin/flutter precache --android"
+  environment:
+    JAVA_HOME: "{{ devbox_java_home }}"
+  changed_when: false
+
+- name: Install Flutter/Android env vars for login shells
+  template:
+    src: flutter-env.sh.j2
+    dest: /etc/profile.d/flutter.sh
+    owner: root
+    group: root
+    mode: '0644'
+
+# Debian's zsh doesn't source /etc/profile.d on its own - point .zshrc at it
+# explicitly (oh-my-zsh's template already exists on devbox from the earlier
+# task, so this only needs to append one line).
+- name: Source Flutter env from root's .zshrc
+  lineinfile:
+    path: /root/.zshrc
+    line: source /etc/profile.d/flutter.sh
+    create: yes
+
+- name: Run flutter doctor for visibility
+  command: "{{ devbox_flutter_dir }}/bin/flutter doctor -v"
+  environment:
+    JAVA_HOME: "{{ devbox_java_home }}"
+  register: devbox_flutter_doctor
+  changed_when: false
+  failed_when: false
+
+- name: Display flutter doctor output
+  debug:
+    msg: "{{ devbox_flutter_doctor.stdout_lines }}"
+
 - name: Install NFS server
   apt:
     name: nfs-kernel-server
@@ -164,8 +280,11 @@
     state: started
     enabled: yes
 
-# no_root_squash + IP allowlist (not auth) matches this repo's usual posture
-# for personal, single-user services - see goaly's ufw comment.
+# all_squash + anonuid/anongid=0 maps every request from an allowed host to
+# root, regardless of the client's own UID - so a normal (non-root) Mac
+# account can mv/rm/cd freely without sudo. IP allowlist (not user auth) is
+# the actual trust boundary here, matching this repo's usual posture for
+# personal, single-user services - see goaly's ufw comment.
 - name: Allow NFS through firewall
   ufw:
     rule: allow

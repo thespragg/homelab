@@ -5,4 +5,22 @@ devbox_git_user_name: ""
 devbox_git_user_email: ""
 
 devbox_nfs_export_path: /root
-devbox_nfs_allowed_hosts: []
+devbox_nfs_allowed_hosts:
+  - 10.0.20.0/24
+
+devbox_flutter_channel: stable
+devbox_flutter_dir: /opt/flutter
+
+# Assumes an amd64 LXC (matches the rest of this homelab's Proxmox hosts) -
+# adjust if devbox is ever moved to an arm64 host.
+devbox_java_home: /usr/lib/jvm/java-17-openjdk-amd64
+
+devbox_android_sdk_dir: /opt/android-sdk
+# Pinned against https://developer.android.com/studio#command-tools
+# (checked 2026-08-04) - bump the version+checksum together when updating.
+devbox_android_cmdline_tools_version: "15859902"
+devbox_android_cmdline_tools_sha256: "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
+# Matches Google Play's minimum target level as of Aug 2026 (Android 16) -
+# bump these together when Play raises the bar again.
+devbox_android_platform: "36"
+devbox_android_build_tools_version: "36.0.0"

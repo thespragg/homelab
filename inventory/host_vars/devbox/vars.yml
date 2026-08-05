@@ -5,10 +5,5 @@ devbox_dotnet_versions:
 devbox_git_user_name: Alistair Spragg
 devbox_git_user_email: alistair.spragg@gmail.com
 
-# Same client machines already trusted for direct postgres access
-# (inventory/host_vars/postgres/vars.yml) - adjust if these aren't actually
-# your Mac/workstation, or add Tailscale IPs for off-LAN access.
 devbox_nfs_allowed_hosts:
-  - 10.0.20.118
-  - 10.0.20.102
-  - 10.0.20.124
+  - 10.0.20.0/24
