@@ -12,6 +12,15 @@ devbox_nfs_export_path: /root
 devbox_nfs_allowed_hosts:
   - 10.0.20.0/24
 
+# devbox runs ad hoc dev servers on whatever port a given project picks, so
+# rather than opening each one individually, trust the personal-devices
+# subnet wholesale - same source subnet devbox_nfs_allowed_hosts already
+# trusts (this is where clients actually connect from, not 10.0.40.0/24
+# where the LXCs/VMs themselves live), just without a fixed port. Nothing
+# outside this subnet gets in (default deny from common/, SSH excepted).
+devbox_lan_allowed_hosts:
+  - 10.0.20.0/24
+
 devbox_flutter_channel: stable
 devbox_flutter_dir: /opt/flutter
 

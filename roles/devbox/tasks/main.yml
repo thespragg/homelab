@@ -315,3 +315,11 @@
     proto: tcp
     src: "{{ item }}"
   loop: "{{ devbox_nfs_allowed_hosts }}"
+
+# Ad hoc dev servers bind whatever port a given project picks, so this opens
+# every port rather than tracking each one - see devbox_lan_allowed_hosts.
+- name: Allow all ports through firewall for the trusted personal-devices subnet
+  ufw:
+    rule: allow
+    src: "{{ item }}"
+  loop: "{{ devbox_lan_allowed_hosts }}"

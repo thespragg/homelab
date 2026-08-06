@@ -7,6 +7,12 @@
 		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
 	}
 
+	# Applies to every proxied service on this wildcard - all internal, all
+	# on the same trusted *.{{ caddy_domain }} cert. No `preload`: that's a
+	# one-way submission to browsers' built-in list and not worth the risk
+	# for internal-only hosts.
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
 {% for proxy in caddy_proxies %}
 {% if proxy.backends is defined %}
 {% for backend in proxy.backends %}
@@ -63,3 +69,29 @@
 		respond 404
 	}
 }
+
+{% for dp in caddy_dynamic_proxies | default([]) %}
+# <port>.{{ dp.name }}.{{ caddy_domain }} -> {{ dp.target_ip }}:<port>. The port
+# is captured from the Host header via regex (not http.request.host.labels -
+# that indexes from the right/TLD side, not the left, so it can't be used
+# here), so spinning up a new service on a new port needs no edit here and no
+# re-run.
+*.{{ dp.name }}.{{ caddy_domain }} {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+	}
+
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	@{{ dp.name }}_port {
+		vars_regexp port {http.request.host} ^([0-9]+)\.{{ dp.name }}\.{{ caddy_domain | replace('.', '\\.') }}$
+	}
+	handle @{{ dp.name }}_port {
+		reverse_proxy {{ dp.target_ip }}:{http.regexp.port.1}
+	}
+	handle {
+		respond 404
+	}
+}
+
+{% endfor %}

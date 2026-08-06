@@ -7,3 +7,10 @@ devbox_git_user_email: alistair.spragg@gmail.com
 
 devbox_nfs_allowed_hosts:
   - 10.0.20.0/24
+
+# Caddy also needs every port open, not just one - it's the entry point for
+# *.dev.internal.thespragg.dev, which proxies to whatever port a dev server
+# happens to be using (see caddy_dynamic_proxies in host_vars/caddy).
+devbox_lan_allowed_hosts:
+  - 10.0.20.0/24
+  - 10.0.40.4
