@@ -1,6 +1,10 @@
 devbox_dotnet_versions:
   - "9.0"
 
+# NodeSource repo channel - only one major stream can be enabled at a time,
+# so unlike devbox_dotnet_versions this is a single value, not a list.
+devbox_node_version: "22"
+
 devbox_git_user_name: ""
 devbox_git_user_email: ""
 
