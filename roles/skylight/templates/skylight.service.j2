@@ -1,0 +1,21 @@
+[Unit]
+Description=Skylight web UI for the pi.dev coding agent
+After=network.target
+
+[Service]
+Type=simple
+# Runs as root, unlike goaly/immich's dedicated service accounts: the agent
+# needs the same filesystem/toolchain access an interactive root session on
+# devbox already has (git, docker, dotnet, flutter, ...), and devbox itself
+# has no non-root user to run it as instead. No ProtectSystem=strict-style
+# sandboxing for the same reason - the agent's whole job is reading/writing
+# arbitrary paths on this box.
+User=root
+WorkingDirectory={{ skylight_repo_dir }}
+EnvironmentFile=/etc/skylight/skylight.env
+ExecStart=/usr/bin/node --enable-source-maps {{ skylight_repo_dir }}/packages/server/dist/index.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

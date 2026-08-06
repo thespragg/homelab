@@ -34,6 +34,8 @@ caddy_proxies:
     backend: "10.0.40.13:2283"
   - name: goaly
     backend: "10.0.40.11:3001"
+  - name: ai
+    backend: "10.0.40.10:4200"
 
 # <port>.<name>.{{ caddy_domain }} -> proxies straight to <target_ip>:<port>.
 # The port comes from the leftmost DNS label, so new services on new ports

@@ -167,6 +167,44 @@ sshfs devbox:/root ~/devbox -o volname=devbox,reconnect,ServerAliveInterval=15,S
 # Unmount with: umount ~/devbox
 ```
 
+## Skylight
+
+`skylight` is a local-LAN web UI for the [pi.dev](https://pi.dev) coding agent (from the
+`skylight` repo), served at `https://ai.internal.thespragg.dev`. It runs as a systemd unit
+directly **on devbox itself** rather than in its own LXC/VM — Skylight wraps pi's agent SDK
+in-process (local filesystem + child-process calls against `SKYLIGHT_CWD`, not RPC to a
+remote host), so colocating it on devbox is what gives it genuinely zero added latency to
+the dev environment it operates against, the same toolchain Rider/VS Code Remote-SSH already
+treat as the real dev machine. Deploy it after devbox itself:
+
+```bash
+ansible-playbook playbooks/devbox.yml
+ansible-playbook playbooks/skylight.yml
+```
+
+The role installs the global `pi` CLI (pinned via `skylight_pi_version`), clones/pulls
+`skylight_repo_url` (default `git@github.com:thespragg/Skylight.git`, branch
+`skylight_repo_version`, default `main`) into `/opt/skylight/src` over the SSH keypair the
+devbox role already registered with GitHub, runs `npm ci && npm run build` when the checkout
+changes, and runs the built server as root (matching devbox's own single-root-user model —
+the agent needs the same filesystem/toolchain access an interactive root session there
+already has). `SKYLIGHT_CWD` defaults to a scratchpad directory
+(`skylight_scratchpad_dir`, default `/root/skylight-scratchpad`) for chats that aren't tied
+to a project folder; point it at a real checkout instead once you know what you want the
+agent working against by default — Skylight only supports one `cwd` per running process, no
+per-session folder switching yet. Like goaly, the app has no auth of its own, so ufw only
+admits Caddy (`skylight_allowed_hosts` in `inventory/host_vars/devbox/vars.yml`).
+
+**Manual, one-time step (can't be Ansible-automated):** Skylight has no login flow of its
+own yet — it just reads whatever's already at `~/.pi/agent` (i.e. `/root/.pi/agent` on
+devbox). SSH into devbox as root and run `pi` interactively to log into a model provider
+before Skylight will be usable:
+
+```bash
+ssh devbox
+pi   # log into a model provider; Ctrl+C once done
+```
+
 ## Goaly
 
 `goaly` is a personal time-and-earnings tracker (Node/Express, from the `../Goaly` repo)

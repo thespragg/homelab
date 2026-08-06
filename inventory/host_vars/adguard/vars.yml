@@ -46,6 +46,8 @@ adguard_rewrites:
     answer: "10.0.40.4"
   - domain: "goaly.internal.thespragg.dev"
     answer: "10.0.40.4"
+  - domain: "ai.internal.thespragg.dev"
+    answer: "10.0.40.4"
 
 adguard_user_rules:
   - "||router.host.internal.thespragg.dev^$client=10.0.10.0/24,dnstype=A,dnsrewrite=NOERROR;A;10.0.10.1"
