@@ -7,3 +7,5 @@ build/
 *.img.bz2
 OPNsense-*.img.bz2
 terraform/**/tfplan
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
