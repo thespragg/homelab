@@ -1,0 +1,7 @@
+#!/bin/bash
+# Dead-man's-switch check-in (§7). Only reached via ExecStartPost, i.e. only
+# if the actual snapshot take (ExecStart) succeeded. curl failure must not
+# fail an otherwise-successful sanoid run, hence the trailing `|| true`.
+curl -s -m 10 -H "Content-Type: application/json" -XPOST "{{ loki_push_url }}" \
+  -d "{\"streams\": [{\"stream\": {\"job\": \"sanoid\", \"name\": \"{{ inventory_hostname }}\"}, \"values\": [[\"$(date +%s%N)\", \"snapshot complete\"]]}]}" \
+  || true

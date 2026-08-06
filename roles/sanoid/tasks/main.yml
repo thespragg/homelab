@@ -1,0 +1,51 @@
+- name: Install sanoid
+  apt:
+    name: sanoid
+    state: present
+    update_cache: yes
+
+- name: Create sanoid configuration directory
+  file:
+    path: /etc/sanoid
+    state: directory
+    mode: '0755'
+
+- name: Place sanoid dataset configuration
+  template:
+    src: sanoid.conf.j2
+    dest: /etc/sanoid/sanoid.conf
+    mode: '0644'
+  # No handler: sanoid.service is a oneshot fired by sanoid.timer (packaged
+  # default cadence), not a persistent daemon - it re-reads this file on its
+  # own next scheduled run, nothing to restart.
+
+- name: Place dead-man's-switch check-in script
+  # A standalone script, not an inline command in the unit file: systemd's
+  # own ExecStart= line parser and bash both interpret quotes, and the two
+  # layers mangled a JSON body embedded directly in the drop-in (verified
+  # live - Loki rejected it as invalid JSON with the quotes stripped out).
+  template:
+    src: checkin.sh.j2
+    dest: /usr/local/bin/sanoid-checkin.sh
+    mode: '0755'
+
+- name: Create sanoid systemd drop-in directory
+  file:
+    path: /etc/systemd/system/sanoid.service.d
+    state: directory
+    mode: '0755'
+
+- name: Place dead-man's-switch check-in drop-in
+  # ExecStartPost only runs if ExecStart (the actual snapshot take) succeeded
+  # - exactly the "ping on success" semantics §7 wants.
+  template:
+    src: checkin.conf.j2
+    dest: /etc/systemd/system/sanoid.service.d/checkin.conf
+    mode: '0644'
+
+- name: Enable and start sanoid timer
+  systemd:
+    name: sanoid.timer
+    enabled: yes
+    state: started
+    daemon_reload: yes

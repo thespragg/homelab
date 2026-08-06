@@ -1,0 +1,16 @@
+{% for dataset in sanoid_datasets %}
+{% set template_name = dataset.name | regex_replace('[^a-zA-Z0-9]', '_') %}
+[{{ dataset.name }}]
+        use_template = {{ template_name }}
+        recursive = {{ 'yes' if dataset.recursive | default(false) else 'no' }}
+
+[template_{{ template_name }}]
+        hourly = {{ dataset.hourly | default(24) }}
+        daily = {{ dataset.daily | default(14) }}
+        weekly = {{ dataset.weekly | default(8) }}
+        monthly = {{ dataset.monthly | default(12) }}
+        yearly = {{ dataset.yearly | default(0) }}
+        autosnap = yes
+        autoprune = yes
+
+{% endfor %}
