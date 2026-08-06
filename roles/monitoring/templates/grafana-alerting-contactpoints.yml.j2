@@ -1,0 +1,11 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: immich-discord
+    receivers:
+      - uid: immich_discord_webhook
+        type: discord
+        settings:
+          url: "{{ vault_immich_alerts_discord_webhook }}"
+        disableResolveMessage: false

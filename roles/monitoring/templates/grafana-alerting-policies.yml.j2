@@ -1,0 +1,11 @@
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: immich-discord
+    group_by: ['alertname']
+    routes:
+      - receiver: immich-discord
+        object_matchers:
+          - ['service', '=', 'immich']
+        continue: false

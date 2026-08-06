@@ -22,6 +22,7 @@ services:
     volumes:
       - grafana-data:/var/lib/grafana
       - {{ monitoring_dir }}/grafana-datasource.yml:/etc/grafana/provisioning/datasources/loki.yml
+      - {{ monitoring_dir }}/grafana-alerting:/etc/grafana/provisioning/alerting
 
 volumes:
   grafana-data:

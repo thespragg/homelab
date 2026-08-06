@@ -72,6 +72,27 @@
     src: grafana-datasource.yml.j2
     dest: "{{ monitoring_dir }}/grafana-datasource.yml"
     mode: '0644'
+  register: grafana_datasource_file
+
+- name: Create grafana alerting provisioning directory
+  file:
+    path: "{{ monitoring_dir }}/grafana-alerting"
+    state: directory
+    mode: '0755'
+
+- name: Place grafana alerting provisioning files
+  template:
+    src: "{{ item }}.j2"
+    dest: "{{ monitoring_dir }}/grafana-alerting/{{ item }}"
+    mode: '0644'
+  loop:
+    - grafana-alerting-contactpoints.yml
+    - grafana-alerting-policies.yml
+    - grafana-alerting-rules.yml
+  loop_control:
+    label: "{{ item }}"
+  register: grafana_alerting_files
+  no_log: true
 
 - name: Place docker compose file
   template:
@@ -102,3 +123,15 @@
   shell: "docker compose -f {{ monitoring_dir }}/docker-compose.yml up -d --pull always"
   args:
     chdir: "{{ monitoring_dir }}"
+
+- name: Restart grafana if provisioning changed
+  # `docker compose up -d` only recreates a container when the compose
+  # service definition/image changes, not when a bind-mounted file's
+  # *content* changes - Grafana only re-reads its provisioning directory on
+  # its own startup, so a datasource/alerting-only edit otherwise silently
+  # never takes effect (verified live: an updated alert rule kept serving
+  # its old threshold until this restart was added).
+  command: docker restart grafana
+  when: >-
+    grafana_datasource_file is changed or
+    (grafana_alerting_files.results | selectattr('changed') | list | length > 0)
