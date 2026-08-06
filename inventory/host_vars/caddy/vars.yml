@@ -30,7 +30,7 @@ caddy_proxies:
   - name: titan
     backend: "https://10.0.40.200:8006"
     tls_insecure_skip_verify: true
-  - name: immich
-    backend: "10.0.40.200:2283"
+  - name: photos
+    backend: "10.0.40.13:2283"
   - name: goaly
     backend: "10.0.40.11:3001"

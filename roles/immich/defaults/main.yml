@@ -1,11 +1,17 @@
 immich_dir: /opt/immich
-immich_version: release
-immich_bind_address: 10.0.40.200
+# v1.142.1 -> v3.1.0 (2026-08-06, repo owner request): confirmed via
+# Immich's own docs that skipping major versions directly is supported (no
+# sequential upgrade required) and that the pinned postgres image below is
+# unchanged - v3.1.0's official compose still ships the same
+# postgres:14-vectorchord0.4.3-pgvectors0.2.0. Mobile apps only stay
+# compatible with the current/prior major server version, so phone apps
+# need updating too - that's outside what this repo can do.
+immich_version: v3.1.0
+immich_bind_address: 0.0.0.0
 immich_port: 2283
-immich_allowed_hosts:
-  - 10.0.40.0/24
+immich_allowed_hosts: []
 immich_upload_location: /data/immich
 immich_db_data_location: /data/immich/postgres
 immich_db_name: immich
 immich_db_username: postgres
-immich_db_password: "lk5A9bR2xT7vQ4mN8pZ3sY6cD1fH0jK"
+immich_db_password: "{{ vault_immich_db_password }}"

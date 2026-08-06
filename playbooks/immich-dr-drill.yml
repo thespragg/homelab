@@ -1,0 +1,194 @@
+# Quarterly automated restore drill (target §9): provisions a scratch LXC,
+# restores the latest restic snapshot + latest Immich DB dump into it
+# (nothing from the live "immich" host), and verifies asset count + a
+# checksum sample against the manifest captured at backup time (see
+# roles/immich/templates/generate-manifest.sh.j2).
+#
+# Single play using block/rescue/always: the scratch LXC is destroyed in
+# `always` so a failed verify (or a mid-drill error) can't leave it running
+# forever - separate plays would abort the whole run on failure and skip
+# teardown entirely, which is why this isn't three simpler plays.
+#
+# Run manually: ansible-playbook playbooks/immich-dr-drill.yml
+# Run on a schedule: wire into cron/systemd-timer/CI calling the above.
+- name: Immich DR drill
+  hosts: titan
+  become: true
+  vars:
+    drill_id: "{{ immich_dr_drill_container_id | default(199) }}"
+    drill_ip: "{{ immich_dr_drill_ip | default('10.0.40.99') }}"
+    drill_restic_repository_path: "immich/immich"
+  tasks:
+    - block:
+        - block:
+            - name: Check for a leftover drill container from a previous run
+              command: "pct status {{ drill_id }}"
+              register: drill_existing
+              failed_when: false
+              changed_when: false
+
+            - name: Destroy leftover drill container
+              command: "pct destroy {{ drill_id }} --force"
+              when: drill_existing.rc == 0
+
+            - name: Create scratch LXC for the drill
+              command: >-
+                pct create {{ drill_id }}
+                local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst
+                --hostname immich-dr-drill
+                --cores 2 --memory 4096 --swap 1024
+                --net0 name=eth0,bridge=vmbr0,ip={{ drill_ip }}/24,gw=10.0.40.1
+                --nameserver 8.8.8.8
+                --features nesting=1
+                --unprivileged 1
+                --ssh-public-keys /root/.ssh/authorized_keys
+                --onboot 0
+              changed_when: true
+
+            - name: Start scratch LXC
+              command: "pct start {{ drill_id }}"
+              changed_when: true
+
+            - name: Wait for scratch LXC to be reachable
+              command: "pct exec {{ drill_id }} -- true"
+              register: drill_ready
+              until: drill_ready.rc == 0
+              retries: 30
+              delay: 5
+              changed_when: false
+
+            - name: Wait for SSH on the scratch LXC
+              wait_for:
+                host: "{{ drill_ip }}"
+                port: 22
+                timeout: 120
+          # This inner block runs on titan itself (pct is a host-local
+          # command) - only the block below delegates to the drill LXC.
+
+        - block:
+            - name: Install docker + restic dependencies on the drill host
+              apt:
+                name:
+                  - docker.io
+                  - docker-compose
+                  - bzip2
+                  - postgresql-client
+                state: present
+                update_cache: yes
+
+            - name: Download restic binary on the drill host
+              get_url:
+                url: "https://github.com/restic/restic/releases/download/v{{ restic_version }}/restic_{{ restic_version }}_linux_amd64.bz2"
+                dest: "/tmp/restic.bz2"
+                mode: '0644'
+
+            - name: Decompress restic binary on the drill host
+              shell: "bunzip2 -f /tmp/restic.bz2 && mv /tmp/restic /usr/local/bin/restic"
+              args:
+                creates: /usr/local/bin/restic
+
+            - name: Make restic executable on the drill host
+              file:
+                path: /usr/local/bin/restic
+                mode: '0755'
+
+            - name: Restore latest snapshot to a scratch directory
+              command: >-
+                restic restore latest --target /mnt/drill-restore
+                --tag immich
+              environment:
+                RESTIC_REPOSITORY: "{{ restic_repository_backend }}:{{ restic_b2_bucket }}:{{ drill_restic_repository_path }}"
+                RESTIC_PASSWORD: "{{ restic_password }}"
+                B2_ACCOUNT_ID: "{{ restic_b2_key_id }}"
+                B2_ACCOUNT_KEY: "{{ restic_b2_application_key }}"
+              register: drill_restore
+              changed_when: true
+
+            - name: Read the manifest captured at backup time
+              slurp:
+                src: /mnt/drill-restore/data/immich/backups/manifest.json
+              register: drill_manifest_raw
+
+            - name: Find the latest restored DB dump
+              find:
+                paths: /mnt/drill-restore/data/immich/backups
+                patterns: "restic-preflight.pgdump"
+              register: drill_dump_find
+
+            - name: Fail loudly if no DB dump was restored
+              fail:
+                msg: "DR drill FAILED: no restic-preflight.pgdump found in the restored snapshot"
+              when: drill_dump_find.matched == 0
+
+            - name: Start a scratch postgres to restore the dump into
+              docker_container:
+                name: immich_dr_drill_postgres
+                image: "{{ immich_dr_drill_postgres_image | default('ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0') }}"
+                state: started
+                restart_policy: "no"
+                env:
+                  POSTGRES_PASSWORD: drill
+                  POSTGRES_USER: postgres
+                  POSTGRES_DB: immich
+                volumes:
+                  - /mnt/drill-restore/data/immich/backups:/backups:ro
+
+            - name: Wait for scratch postgres to accept connections
+              command: docker exec immich_dr_drill_postgres pg_isready -U postgres
+              register: drill_pg_ready
+              until: drill_pg_ready.rc == 0
+              retries: 20
+              delay: 3
+              changed_when: false
+
+            - name: Restore the DB dump (custom-format, same version as live)
+              command: docker exec immich_dr_drill_postgres pg_restore --no-owner --no-privileges -U postgres -d immich /backups/restic-preflight.pgdump
+              register: drill_pg_restore
+              failed_when: false
+              changed_when: true
+
+            - name: Get restored asset count
+              command: docker exec immich_dr_drill_postgres psql -U postgres -d immich -tAc "select count(*) from asset;"
+              register: drill_asset_count
+              changed_when: false
+
+            - name: Verify asset count matches the manifest
+              vars:
+                manifest: "{{ drill_manifest_raw.content | b64decode | from_json }}"
+              assert:
+                that:
+                  - drill_asset_count.stdout | trim | int == manifest.asset_count
+                fail_msg: >-
+                  DR drill FAILED: restored asset count ({{ drill_asset_count.stdout | trim }})
+                  does not match manifest ({{ manifest.asset_count }})
+                success_msg: "Asset count matches manifest ({{ manifest.asset_count }})"
+
+            - name: Verify sampled file checksums match the manifest
+              vars:
+                manifest: "{{ drill_manifest_raw.content | b64decode | from_json }}"
+              shell: |
+                set -e
+                actual=$(sha256sum "/mnt/drill-restore/data/immich/{{ item.key }}" | cut -d' ' -f1)
+                [ "$actual" = "{{ item.value }}" ]
+              loop: "{{ manifest.sample_checksums | dict2items }}"
+              loop_control:
+                label: "{{ item.key }}"
+              changed_when: false
+
+            - name: Report drill result
+              debug:
+                msg: "DR drill PASSED: asset count and all sampled checksums match the manifest captured at backup time."
+          delegate_to: "{{ drill_ip }}"
+          vars:
+            ansible_host: "{{ drill_ip }}"
+            ansible_user: root
+            # Ephemeral host, fresh host key every run - a real known-hosts
+            # comparison would just break next quarter's run.
+            ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+            ansible_python_interpreter: auto_silent
+
+      always:
+        - name: Destroy the scratch LXC
+          command: "pct destroy {{ drill_id }} --force"
+          changed_when: true
+          failed_when: false

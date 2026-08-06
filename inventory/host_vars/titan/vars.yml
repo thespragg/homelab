@@ -1,24 +1,17 @@
-immich_upload_location: /data/immich
-immich_db_data_location: /data/immich/postgres
-
 proxmox_paperless_container_id: 123
 proxmox_goaly_container_id: 125
+proxmox_immich_container_id: 127
 
-restic_jobs:
-  - name: immich
-    type: filesystem
-    repository_path: immich/titan
-    schedule: daily
-    paths:
-      - /data/immich
-    pre_commands:
-      - docker compose -f /opt/immich/docker-compose.yml stop immich-server immich-machine-learning
-      - mkdir -p /data/immich/backups
-      - docker exec -e PGPASSWORD="{{ immich_db_password }}" immich_postgres pg_dump -U "{{ immich_db_username }}" -d "{{ immich_db_name }}" --format=custom > /data/immich/backups/restic-preflight.pgdump
-    post_commands:
-      - docker compose -f /opt/immich/docker-compose.yml start immich-server immich-machine-learning
-    retention:
-      daily: 14
-      weekly: 8
-      monthly: 12
-      yearly: 3
+# Used by playbooks/immich.yml's titan-side preamble to set the mp0 bind
+# mount (root@pam-only, so it's pct-managed like keyctl - see immich.tf).
+# immich_container_mount_path must match roles/immich's immich_upload_location
+# default (both describe the same mountpoint from opposite sides of the bind).
+immich_zfs_dataset_path: /Media/immich-data
+immich_container_mount_path: /data/immich
+
+sanoid_datasets:
+  - name: Media/immich-data
+    hourly: 24
+    daily: 14
+    weekly: 8
+    monthly: 12

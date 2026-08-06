@@ -1,0 +1,31 @@
+#!/bin/bash
+# Captures a small manifest describing this backup's data, alongside the
+# backup itself (§9's DR drill compares a restore against this, so it must
+# travel with the backup, not live only on the source host).
+set -e
+
+mkdir -p /data/immich/backups
+
+ASSET_COUNT=$(docker exec immich_postgres psql -U "{{ immich_db_username }}" -d "{{ immich_db_name }}" -tAc "select count(*) from asset;" | tr -d '[:space:]')
+
+# Deterministic sample (fixed shuf seed) so repeated drills spot-check the
+# same files rather than a different random set each quarter.
+SAMPLE_FILES=$(find /data/immich/upload -type f 2>/dev/null | shuf -n 20 --random-source=<(yes 42))
+
+{
+  echo "{"
+  echo "  \"generated_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\","
+  echo "  \"asset_count\": ${ASSET_COUNT:-0},"
+  echo "  \"sample_checksums\": {"
+  first=true
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    sum=$(sha256sum "$f" | cut -d' ' -f1)
+    rel=${f#/data/immich/}
+    if [ "$first" = true ]; then first=false; else echo ","; fi
+    printf '    "%s": "%s"' "$rel" "$sum"
+  done <<< "$SAMPLE_FILES"
+  echo ""
+  echo "  }"
+  echo "}"
+} > /data/immich/backups/manifest.json

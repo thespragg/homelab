@@ -60,10 +60,14 @@
     mode: '0755'
 
 - name: Create immich postgres data directory
+  # No mode: Postgres's own container entrypoint chmods this to 0700 (it
+  # refuses to start on a group/world-readable data dir) as part of initdb -
+  # enforcing 0755 here would fight that every run (never converges) and
+  # would break Postgres startup the next time the container restarts after
+  # ansible "fixed" it back to 0755.
   file:
     path: "{{ immich_db_data_location }}"
     state: directory
-    mode: '0755'
 
 - name: Place docker compose file
   template:
@@ -72,7 +76,21 @@
     mode: '0644'
   no_log: true
 
+- name: Place DR-drill manifest generator script
+  # Invoked as a restic pre_command (host_vars/immich/vars.yml) so the
+  # manifest travels inside the same backup it describes - see §9's DR drill.
+  template:
+    src: generate-manifest.sh.j2
+    dest: "{{ immich_dir }}/generate-manifest.sh"
+    mode: '0755'
+
 - name: Allow Immich through firewall
+  # ufw governs the host's own INPUT chain only. Docker's port publishing
+  # (below) inserts its own DNAT/FORWARD rules that bypass ufw entirely, so
+  # this alone does NOT restrict access to a docker-published port - verified
+  # live: 2283 was reachable from outside immich_allowed_hosts despite this
+  # rule being in place. Kept for defense-in-depth / host-originated traffic;
+  # DOCKER-USER (below) is what actually enforces the restriction.
   ufw:
     rule: allow
     port: "{{ immich_port }}"
@@ -80,7 +98,36 @@
     src: "{{ item }}"
   loop: "{{ immich_allowed_hosts }}"
 
+- name: Restrict Immich's published port to allowed hosts in DOCKER-USER
+  # DOCKER-USER is the chain Docker guarantees runs before its own
+  # per-container ACCEPT rules, making it the only place a rule can actually
+  # restrict a docker-published port (see comment on the ufw task above).
+  # iptables-persistent (the usual way to survive a reboot) Conflicts: ufw at
+  # the Debian package level - installing it silently removes ufw and vice
+  # versa, which was flip-flopping every run since common/ also installs ufw.
+  # Templating the rule into ufw's own after.rules avoids a second,
+  # conflicting persistence mechanism: ufw.service re-applies this file
+  # itself on every boot, the same way it persists every other rule here.
+  blockinfile:
+    path: /etc/ufw/after.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - immich DOCKER-USER"
+    insertbefore: "^COMMIT"
+    block: |
+      {% for host in immich_allowed_hosts %}
+      -A DOCKER-USER -p tcp -s {{ host }} --dport {{ immich_port }} -j ACCEPT
+      {% endfor %}
+      -A DOCKER-USER -p tcp --dport {{ immich_port }} -j DROP
+  notify: Reload ufw
+
 - name: Start immich stack
-  shell: "docker compose -f {{ immich_dir }}/docker-compose.yml up -d --pull always"
+  # shell required: no community.docker collection dependency declared in this
+  # repo yet; detect real changes from docker compose's own per-container
+  # status output instead (it logs to stderr, not stdout).
+  shell: "docker compose -f {{ immich_dir }}/docker-compose.yml up -d"
   args:
     chdir: "{{ immich_dir }}"
+  register: immich_compose_up
+  changed_when: >-
+    'Started' in immich_compose_up.stderr or
+    'Created' in immich_compose_up.stderr or
+    'Recreated' in immich_compose_up.stderr

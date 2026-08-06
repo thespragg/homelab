@@ -1,6 +1,61 @@
-- name: Deploy Immich
+# keyctl and the mp0 bind mount can only be set by root@pam, not the
+# terraform API token, so they're applied here instead (see the notes in
+# terraform/titan/immich.tf). Sanoid also lives on titan itself, since it
+# manages the host's ZFS pool, not anything inside the container.
+- name: Configure Immich container host-side settings
   hosts: titan
   become: true
+  pre_tasks:
+    - name: Check current container features
+      command: "pct config {{ proxmox_immich_container_id }}"
+      register: immich_current_config
+      changed_when: false
+
+    - name: Set keyctl feature flag
+      command: "pct set {{ proxmox_immich_container_id }} --features nesting=1,keyctl=1"
+      when: "'keyctl=1' not in immich_current_config.stdout"
+      register: immich_features
+
+    - name: Set mp0 bind mount for the photo/DB data ZFS dataset
+      command: >-
+        pct set {{ proxmox_immich_container_id }}
+        --mp0 {{ immich_zfs_dataset_path }},mp={{ immich_container_mount_path }},backup=1
+      when: "'mp0:' not in immich_current_config.stdout"
+      register: immich_mp0
+
+    # Unprivileged LXCs remap container root (uid 0) to host uid 100000 (see
+    # /etc/subuid). The dataset is created root:root 0755 by zfs create, which
+    # the mapped uid can't write into - chown it to the mapped root once so
+    # the container (and Docker's own postgres entrypoint, which chowns its
+    # own data subdir as its in-container root) can write. Not recursive:
+    # the dataset is empty at this point: everything under it inherits from
+    # here.
+    - name: Chown the ZFS dataset to the container's mapped root uid/gid
+      ansible.builtin.file:
+        path: "{{ immich_zfs_dataset_path }}"
+        owner: "100000"
+        group: "100000"
+        mode: '0755'
+        state: directory
+
+    - name: Restart container to apply feature/mountpoint changes
+      command: "pct reboot {{ proxmox_immich_container_id }}"
+      when: immich_features is changed or immich_mp0 is changed
+
   roles:
+    - sanoid
+
+- name: Deploy Immich
+  hosts: immich
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait for host to be reachable
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+    - name: Gather facts
+      ansible.builtin.setup:
+  roles:
+    - common
     - immich
     - restic

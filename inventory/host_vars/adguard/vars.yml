@@ -38,7 +38,7 @@ adguard_rewrites:
     answer: "10.0.40.4"
   - domain: "titan.internal.thespragg.dev"
     answer: "10.0.40.4"
-  - domain: "immich.internal.thespragg.dev"
+  - domain: "photos.internal.thespragg.dev"
     answer: "10.0.40.4"
   - domain: "router.internal.thespragg.dev"
     answer: "10.0.40.4"

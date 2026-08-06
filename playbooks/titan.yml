@@ -4,3 +4,4 @@
 - import_playbook: osrs-clan-bot.yml
 - import_playbook: devbox.yml
 - import_playbook: goaly.yml
+- import_playbook: immich.yml
