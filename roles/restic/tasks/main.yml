@@ -49,13 +49,67 @@
     dest: "/etc/systemd/system/restic-backup-{{ item.name }}.timer"
     mode: '0644'
   loop: "{{ restic_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: restic_backup_timer_files
   no_log: true
 
 - name: Enable and start backup timers
+  # state:started only ensures the unit is running - if just the schedule
+  # (OnCalendar) changed, systemd doesn't recompute the next elapse time
+  # without an actual restart, even after daemon_reload. Restart only when
+  # the timer file itself changed, so this stays a no-op otherwise.
   systemd:
     name: "restic-backup-{{ item.name }}.timer"
     enabled: yes
-    state: started
+    state: >-
+      {{ 'restarted' if (restic_backup_timer_files.results
+         | selectattr('item.name', 'equalto', item.name) | first).changed
+         else 'started' }}
     daemon_reload: yes
   loop: "{{ restic_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Place integrity check scripts
+  template:
+    src: check.sh.j2
+    dest: "/etc/restic/check-{{ item.name }}.sh"
+    mode: '0700'
+  loop: "{{ restic_jobs }}"
+  no_log: true
+
+- name: Place integrity check systemd service files
+  template:
+    src: check.service.j2
+    dest: "/etc/systemd/system/restic-check-{{ item.name }}.service"
+    mode: '0644'
+  loop: "{{ restic_jobs }}"
+  no_log: true
+
+- name: Place integrity check systemd timer files
+  template:
+    src: check.timer.j2
+    dest: "/etc/systemd/system/restic-check-{{ item.name }}.timer"
+    mode: '0644'
+  loop: "{{ restic_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: restic_check_timer_files
+  no_log: true
+
+- name: Enable and start integrity check timers
+  # See the comment on "Enable and start backup timers" above - same reason.
+  systemd:
+    name: "restic-check-{{ item.name }}.timer"
+    enabled: yes
+    state: >-
+      {{ 'restarted' if (restic_check_timer_files.results
+         | selectattr('item.name', 'equalto', item.name) | first).changed
+         else 'started' }}
+    daemon_reload: yes
+  loop: "{{ restic_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
   no_log: true

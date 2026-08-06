@@ -1,0 +1,7 @@
+[Unit]
+Description=Restic integrity check for {{ item.name }}
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/etc/restic/check-{{ item.name }}.sh

@@ -1,6 +1,12 @@
 postgres_host: 10.0.40.7
 restic_b2_bucket: spragg-homelab-backups
 
+# Dead-man's-switch check-ins (§7): jobs push a one-line "succeeded" log here
+# on success; Grafana alert rules fire if no such line arrives within 1.5x
+# the job's expected interval. Same-subnet (10.0.40.0/24) traffic to grafana,
+# never crosses the OPNsense firewall.
+loki_push_url: http://10.0.40.8:3100/loki/api/v1/push
+
 ssh_authorized_keys:
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDybCE37umMe9ncx/tui+ahFL5cFCPXfY8GElM9ib0HM alistair.spragg@gmail.com"
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIgl6d6O1IfW9QO/0m7n0pUsxehSSz660IbBOOPFfzYB thespragg@alistair-desktop"

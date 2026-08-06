@@ -57,7 +57,9 @@ exit 1
 
 restic forget \
   --tag {{ item.name }} \
+{% if item.retention.daily is defined %}
   --keep-daily {{ item.retention.daily }} \
+{% endif %}
 {% if item.retention.weekly is defined %}
   --keep-weekly {{ item.retention.weekly }} \
 {% endif %}
@@ -70,3 +72,10 @@ restic forget \
   --prune
 
 echo "Backup of {{ item.name }} complete"
+
+# Dead-man's-switch check-in (§7): only reached if every command above
+# succeeded (set -e). curl failure here must not fail an otherwise-successful
+# backup, hence the trailing `|| true`.
+curl -s -m 10 -H "Content-Type: application/json" -XPOST "{{ loki_push_url }}" \
+  -d "{\"streams\": [{\"stream\": {\"job\": \"restic-backup\", \"name\": \"{{ item.name }}\"}, \"values\": [[\"$(date +%s%N)\", \"backup complete\"]]}]}" \
+  || true

@@ -2,7 +2,11 @@
 Description=Timer for restic backup of {{ item.name }}
 
 [Timer]
-{% if item.schedule == 'hourly' %}
+{% if item.schedule == 'weekly' and item.day is defined and item.time is defined %}
+OnCalendar={{ item.day }} *-*-* {{ item.time }}:00
+{% elif item.time is defined %}
+OnCalendar=*-*-* {{ item.time }}:00
+{% elif item.schedule == 'hourly' %}
 OnCalendar=hourly
 {% elif item.schedule == 'daily' %}
 OnCalendar=daily

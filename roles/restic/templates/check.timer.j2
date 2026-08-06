@@ -1,0 +1,10 @@
+[Unit]
+Description=Timer for restic integrity check of {{ item.name }}
+
+[Timer]
+# Weekly, an hour after the nightly backup+prune to avoid overlap.
+OnCalendar=Mon *-*-* 04:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

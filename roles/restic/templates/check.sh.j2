@@ -1,0 +1,23 @@
+#!/bin/bash
+set -e
+
+export B2_ACCOUNT_ID="{{ restic_b2_key_id }}"
+export B2_ACCOUNT_KEY="{{ restic_b2_application_key }}"
+export RESTIC_REPOSITORY="{{ restic_repository_backend }}:{{ restic_b2_bucket }}:{{ item.repository_path | default(item.type ~ '/' ~ item.name) }}"
+export RESTIC_PASSWORD="{{ restic_password }}"
+
+# One weekly timer covers both cadences from target §6 (5% sample weekly,
+# full read-data monthly): do the expensive full check only on the first
+# Monday of the month, a cheap 5% sample on every other run.
+if [ "$(date +%d)" -le 7 ] && [ "$(date +%u)" -eq 1 ]; then
+  echo "Running full integrity check of {{ item.name }}"
+  restic check --read-data
+else
+  echo "Running 5% sample integrity check of {{ item.name }}"
+  restic check --read-data-subset=5%
+fi
+
+# Dead-man's-switch check-in (§7) - see backup.sh.j2 for the `|| true` note.
+curl -s -m 10 -H "Content-Type: application/json" -XPOST "{{ loki_push_url }}" \
+  -d "{\"streams\": [{\"stream\": {\"job\": \"restic-check\", \"name\": \"{{ item.name }}\"}, \"values\": [[\"$(date +%s%N)\", \"check complete\"]]}]}" \
+  || true
