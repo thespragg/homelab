@@ -1,3 +1,7 @@
+# GitHub username `docker login ghcr.io` authenticates as (roles/ci).
+# Inferred from the skylight repo's origin remote (git@github.com:thespragg/...).
+ci_github_username: thespragg
+
 # Repo-scoped GitHub Actions runner instances the `ci` LXC registers, one
 # entry per app repo ("owner/repo"). Left empty until an app is ready to
 # onboard onto the generic blue/green deploy platform (see
