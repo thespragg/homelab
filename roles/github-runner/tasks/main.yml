@@ -11,7 +11,7 @@
     groups: "{{ github_runner_app_user }}"
     system: yes
     shell: /bin/bash
-    home: "{{ github_runner_dir }}"
+    home: "{{ github_runner_home }}"
     create_home: no
     state: present
 
@@ -74,24 +74,23 @@
 - name: Add sudoers entry for service restart
   template:
     src: sudoers.j2
-    dest: /etc/sudoers.d/github-runner
+    dest: "/etc/sudoers.d/{{ github_runner_service_name }}"
     owner: root
     group: root
     mode: '0440'
     validate: 'visudo -cf %s'
-  when: github_runner_service_name != ""
 
 - name: Place runner systemd service
   template:
     src: github-runner.service.j2
-    dest: /etc/systemd/system/github-runner.service
+    dest: "/etc/systemd/system/{{ github_runner_service_name }}.service"
     owner: root
     group: root
     mode: '0644'
 
 - name: Enable and start runner service
   systemd:
-    name: github-runner
+    name: "{{ github_runner_service_name }}"
     enabled: yes
     daemon_reload: yes
     state: started

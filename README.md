@@ -248,6 +248,16 @@ Apollo's management address is `10.0.10.2`; OPNsense MGMT is `10.0.10.1`.
 ansible-vault edit inventory/host_vars/<host>/vault.yml
 ```
 
+`inventory/host_vars/ci/vault.yml` doesn't exist yet — copy
+`inventory/host_vars/ci/vault.yml.example`, fill in `vault_github_repo_pat` and
+`vault_ghcr_pat`, and encrypt it before `playbooks/ci.yml` can run:
+
+```bash
+cp inventory/host_vars/ci/vault.yml.example inventory/host_vars/ci/vault.yml
+# edit inventory/host_vars/ci/vault.yml with real values
+ansible-vault encrypt inventory/host_vars/ci/vault.yml
+```
+
 ## UniFi Network automation
 
 After the first UniFi Network onboarding, create an API key under **Settings >

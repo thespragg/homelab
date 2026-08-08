@@ -1,0 +1,129 @@
+# Docker CLI only - this LXC drives remote Docker daemons over SSH
+# (`docker -H ssh://deploy@<target>`) from GitHub Actions runner jobs; it
+# never runs containers itself, so no docker-ce/containerd.io daemon package
+# or docker.service is installed here (contrast roles/immich, roles/paperless).
+- name: Install docker dependencies
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present
+    update_cache: yes
+
+- name: Create docker apt keyrings directory
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
+- name: Download docker apt key
+  get_url:
+    url: https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: '0644'
+
+- name: Add docker apt repository
+  deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/{{ ansible_distribution | lower }}
+    suites: "{{ ansible_distribution_release }}"
+    components: stable
+    signed_by: /etc/apt/keyrings/docker.asc
+    state: present
+    enabled: yes
+
+- name: Install docker CLI and compose plugin
+  apt:
+    name:
+      - docker-ce-cli
+      - docker-compose-plugin
+    state: present
+    update_cache: yes
+
+- name: Install jq
+  apt:
+    name: jq
+    state: present
+
+- name: Install yq
+  # go-yq ships as a single binary release, not a Debian apt package (the
+  # apt "yq" package is an unrelated Python/jq-wrapper tool) - pinned via
+  # ci_yq_version, same approach as the runner tarball download below.
+  get_url:
+    url: "https://github.com/mikefarah/yq/releases/download/v{{ ci_yq_version }}/yq_linux_amd64"
+    dest: /usr/local/bin/yq
+    mode: '0755'
+
+- name: Register per-repo github-runner instances
+  include_tasks: register-runner.yml
+  loop: "{{ ci_runner_repos }}"
+  loop_control:
+    loop_var: repo_item
+
+# The tasks below depend on ci_runner_user existing, which roles/github-runner
+# (pulled in per-repo above) is what actually creates it - so with
+# ci_runner_repos empty (nothing registered yet) there's also nothing here
+# yet that needs a deploy key, state directory, or ghcr.io login.
+- name: Ensure deploy key directory exists
+  file:
+    path: "{{ ci_deploy_key_dir }}"
+    state: directory
+    owner: "{{ ci_runner_user }}"
+    mode: '0700'
+  when: ci_runner_repos | length > 0
+
+- name: Generate deploy SSH keypair
+  community.crypto.openssh_keypair:
+    path: "{{ ci_deploy_key_path }}"
+    type: ed25519
+    comment: "deploy@ci"
+    owner: "{{ ci_runner_user }}"
+    mode: '0600'
+  when: ci_runner_repos | length > 0
+
+- name: Ensure deploy SSH config directory exists
+  file:
+    path: "{{ ci_runner_home }}/.ssh"
+    state: directory
+    owner: "{{ ci_runner_user }}"
+    mode: '0700'
+  when: ci_runner_repos | length > 0
+
+- name: Point ssh at the deploy keypair for target boxes
+  # Without this, `docker -H ssh://deploy@<target>` (deploy.sh) would fall
+  # back to whatever default key/agent identity ssh finds - which isn't the
+  # non-default keypair generated above - and every remote docker call would
+  # fail auth. See ci_deploy_key_path's comment in defaults/main.yml.
+  template:
+    src: ssh_config.j2
+    dest: "{{ ci_runner_home }}/.ssh/config"
+    owner: "{{ ci_runner_user }}"
+    mode: '0600'
+  when: ci_runner_repos | length > 0
+
+- name: Create deploy-state directory
+  file:
+    path: "{{ ci_deploy_state_dir }}"
+    state: directory
+    owner: "{{ ci_runner_user }}"
+    mode: '0755'
+  when: ci_runner_repos | length > 0
+
+- name: Log in to ghcr.io
+  # Runs as ci_runner_user (not root) so the credential lands in that user's
+  # own ~/.docker/config.json - the same user the runner job's
+  # `docker -H ssh://...` pulls execute as. A login here as root would leave
+  # every runner job's pull unauthenticated against a private GHCR image.
+  community.docker.docker_login:
+    registry_url: ghcr.io
+    username: "{{ ci_github_username }}"
+    password: "{{ ci_ghcr_pat }}"
+  become: true
+  become_user: "{{ ci_runner_user }}"
+  no_log: true
+  when:
+    - ci_runner_repos | length > 0
+    - ci_github_username | length > 0

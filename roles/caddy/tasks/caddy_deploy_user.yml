@@ -1,0 +1,50 @@
+# Restricted SSH account the ci LXC's deploy script uses to flip a
+# switchable app's backend. Forced-command only - see
+# templates/caddy-set-upstream.sh.j2 - no interactive shell access, despite
+# the account having a real shell (see below).
+
+- name: Create caddy-deploy user
+  user:
+    name: "{{ caddy_deploy_user }}"
+    # Primary group is the existing caddy group (not a dedicated one) so this
+    # account can read the Caddyfile (0640 root:caddy) and read/write
+    # {{ caddy_upstreams_dir }} (0770 root:caddy) without extra group grants.
+    group: "{{ caddy_group }}"
+    # Must be a real shell, not /usr/sbin/nologin: sshd runs authorized_keys
+    # `command=` forced commands via the account's configured shell
+    # (`shell -c command`). A nologin shell would refuse that exec too, not
+    # just interactive logins, so the forced command would never run.
+    shell: /bin/bash
+    home: "/home/{{ caddy_deploy_user }}"
+    create_home: yes
+    system: yes
+    state: present
+
+- name: Ensure .ssh directory exists for caddy-deploy
+  file:
+    path: "/home/{{ caddy_deploy_user }}/.ssh"
+    state: directory
+    owner: "{{ caddy_deploy_user }}"
+    group: "{{ caddy_group }}"
+    mode: "0700"
+
+- name: Add forced-command SSH key for caddy-deploy
+  # caddy_deploy_ci_public_key defaults to "" - the ci LXC (roles/ci, built
+  # separately) generates its own keypair and this var is populated with the
+  # public half afterwards, same bootstrap-order dependency as app_deploy_key
+  # in roles/app. Until then this task is a no-op and the account has no
+  # usable key.
+  authorized_key:
+    user: "{{ caddy_deploy_user }}"
+    key: "{{ caddy_deploy_ci_public_key }}"
+    key_options: 'command="/usr/local/bin/caddy-set-upstream.sh",no-port-forwarding,no-X11-forwarding,no-pty,no-agent-forwarding'
+    state: present
+  when: caddy_deploy_ci_public_key != ""
+
+- name: Place caddy-set-upstream.sh
+  template:
+    src: caddy-set-upstream.sh.j2
+    dest: /usr/local/bin/caddy-set-upstream.sh
+    owner: root
+    group: root
+    mode: "0755"

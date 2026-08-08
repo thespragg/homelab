@@ -6,3 +6,4 @@
 - import_playbook: skylight.yml
 - import_playbook: goaly.yml
 - import_playbook: immich.yml
+- import_playbook: ci.yml

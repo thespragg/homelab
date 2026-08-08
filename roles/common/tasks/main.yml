@@ -53,3 +53,7 @@
   locale_gen:
     name: en_US.UTF-8
     state: present
+
+- name: Configure the restricted deploy user for the blue/green deploy platform
+  import_tasks: deploy-user.yml
+  when: deploy_target_enabled | default(false)

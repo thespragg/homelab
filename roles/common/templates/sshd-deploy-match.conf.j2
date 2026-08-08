@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# Restricts the `deploy` user (roles/common/tasks/deploy-user.yml) to
+# connections that actually originate from the ci LXC, and turns off the
+# forwarding/agent extras this account has no legitimate use for. No
+# ForceCommand: Docker's SSH remote-context protocol runs
+# `docker system dial-stdio` as a plain shell exec to find its own binary,
+# so this account needs real shell access - source-IP restriction is what
+# actually limits blast radius here, not a restricted command (see the
+# deploy-platform plan's trust-relationship note: `docker` group membership
+# is root-equivalent on this box regardless).
+Match User deploy Address {{ deploy_ci_ip }}
+    AllowAgentForwarding no
+    AllowTcpForwarding no
+    X11Forwarding no
+    PermitTTY no
+Match all

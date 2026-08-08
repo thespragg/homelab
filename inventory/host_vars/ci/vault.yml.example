@@ -1,0 +1,13 @@
+# Copy this to vault.yml and fill in your values, then encrypt it:
+#   ansible-vault encrypt inventory/host_vars/ci/vault.yml
+# (vault.yml itself is not gitignored — it must never be committed unencrypted)
+
+# Fine-grained PAT, "Administration: write" on every repo listed in
+# ci_runner_repos (host_vars/ci/vars.yml) — needed to mint short-lived,
+# repo-scoped runner registration tokens (roles/ci/tasks/register-runner.yml).
+# vault_github_repo_pat: "github_pat_xxxxxxxxxxxxxxxxxxxxxx"
+
+# Classic or fine-grained PAT with "read:packages" scope — used for
+# `docker login ghcr.io` so every target box's pulls over
+# `docker -H ssh://deploy@<target>` authenticate as this user.
+# vault_ghcr_pat: "ghp_xxxxxxxxxxxxxxxxxxxxxx"

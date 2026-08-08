@@ -1,0 +1,56 @@
+# Pinned go-yq release (github.com/mikefarah/yq) - deploy.sh (deploy-action
+# repo) uses it to read each app repo's deploy.yml manifest. Debian 12's own
+# `yq` apt package is the unrelated Python/jq-wrapper implementation, not
+# this one, so it's installed as a plain pinned binary instead.
+ci_yq_version: "4.44.3"
+
+# Repo-scoped runner instances to register, one per app repo ("owner/repo").
+# See inventory/host_vars/ci/vars.yml - left empty until an app onboards.
+ci_runner_repos: []
+
+# GitHub username `docker login ghcr.io` authenticates as. Must be set
+# before the ghcr.io login task (guarded on this being non-empty) does
+# anything - left blank so a fresh checkout doesn't silently log in as
+# nobody.
+ci_github_username: ""
+
+# Fine-grained PAT ("Administration: write" on each repo in ci_runner_repos)
+# used to mint per-repo runner registration tokens. Vault-backed - see
+# inventory/host_vars/ci/vault.yml(.example).
+ci_github_repo_pat: "{{ vault_github_repo_pat | default('') }}"
+
+# PAT ("read:packages") used for `docker login ghcr.io`. Vault-backed.
+ci_ghcr_pat: "{{ vault_ghcr_pat | default('') }}"
+
+# System user that owns the deploy SSH key, /opt/deploy-state, and the
+# ghcr.io Docker credential - the same shared user roles/github-runner
+# creates for every registered runner instance (github_runner_user there,
+# default "github-runner"). Kept as its own literal default here, not a
+# cross-role variable reference, because roles/github-runner is only
+# conditionally pulled in via the ci_runner_repos loop below and may never
+# run at all if that list is empty - update both if github_runner_user's
+# default ever changes.
+ci_runner_user: github-runner
+
+# Fixed home directory for the shared ci_runner_user, passed as
+# github_runner_home to every per-repo github-runner include below - kept
+# stable and separate from each instance's own github_runner_dir
+# (/opt/github-runner/<repo>, a subdirectory of this) so registering a new
+# repo never rewrites the user's home out from under an already-running
+# instance (see the comment on github_runner_home in
+# roles/github-runner/defaults/main.yml for why that matters).
+ci_runner_home: /opt/github-runner
+
+# Where the `deploy` SSH keypair (used for `docker -H ssh://deploy@<target>`
+# from every runner job) is generated. The private key never leaves this
+# box - deploy.sh (deploy-action repo) must be configured to use this exact
+# path (e.g. `ssh -i` or a `~/.ssh/config` IdentityFile entry for the target
+# boxes), since it's a non-default key filename. The public key half needs
+# manually copying into `deploy_ci_public_key` in each target box's
+# host_vars once generated (see roles/common/tasks/deploy-user.yml).
+ci_deploy_key_dir: /opt/deploy-key
+ci_deploy_key_path: "{{ ci_deploy_key_dir }}/deploy_ed25519"
+
+# Active-slot marker files deploy.sh reads/writes to track blue/green state
+# per app, per the deploy-platform plan.
+ci_deploy_state_dir: /opt/deploy-state

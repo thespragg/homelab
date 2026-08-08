@@ -2,10 +2,22 @@ github_runner_version: "2.322.0"
 github_runner_user: github-runner
 github_runner_group: github-runner
 github_runner_dir: /opt/github-runner
+# Separate from github_runner_dir so multiple instances sharing one system
+# user (roles/ci registers one github-runner include per app repo, each
+# with a distinct github_runner_dir) don't fight over the user's actual
+# home directory - defaults to github_runner_dir for the single-instance
+# case (e.g. osrs-clan-bot), where dir and home being the same is correct.
+github_runner_home: "{{ github_runner_dir }}"
 github_runner_repo: ""
 github_runner_token: ""
 github_runner_name: "{{ inventory_hostname }}"
 github_runner_labels: "self-hosted,linux"
-github_runner_service_name: ""
+
+# Identifies this runner instance's systemd unit (dest filename under
+# /etc/systemd/system/ and the systemd module's `name:`) and the sudoers
+# entry that lets github_runner_user restart it. Multiple instances can
+# share one box (see roles/ci, which registers one instance per app repo) as
+# long as each sets a distinct value here.
+github_runner_service_name: github-runner
 github_runner_app_user: "{{ app_user | default('deploy') }}"
 github_runner_app_dir: "{{ app_dir | default('') }}"

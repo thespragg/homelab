@@ -1,0 +1,32 @@
+# Included once per entry in ci_runner_repos (see tasks/main.yml), with the
+# current "owner/repo" string available as repo_item.
+- name: "Fetch runner registration token for {{ repo_item }}"
+  # Registration tokens are single-use and expire after ~1 hour, so a fresh
+  # one is minted every run rather than stored - this also closes the
+  # token-expiry gap the base github-runner role has when a token is
+  # supplied once by hand. Always mutates GitHub-side state (a new token is
+  # minted on every call), so changed_when: true reflects reality rather
+  # than faking idempotency.
+  uri:
+    url: "https://api.github.com/repos/{{ repo_item }}/actions/runners/registration-token"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ ci_github_repo_pat }}"
+      Accept: application/vnd.github+json
+    status_code: 201
+    body_format: json
+  register: ci_runner_registration_token
+  no_log: true
+  changed_when: true
+
+- name: "Register github-runner instance for {{ repo_item }}"
+  include_role:
+    name: github-runner
+  vars:
+    github_runner_repo: "{{ repo_item }}"
+    github_runner_home: "{{ ci_runner_home }}"
+    github_runner_dir: "{{ ci_runner_home }}/{{ repo_item | regex_replace('.*/', '') }}"
+    github_runner_service_name: "github-runner-{{ repo_item | regex_replace('.*/', '') }}"
+    github_runner_token: "{{ ci_runner_registration_token.json.token }}"
+    github_runner_name: "ci-{{ repo_item | regex_replace('.*/', '') }}"
+    github_runner_labels: "self-hosted,deploy"

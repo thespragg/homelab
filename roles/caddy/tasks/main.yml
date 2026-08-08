@@ -42,6 +42,9 @@
     mode: "0640"
   notify: Reload caddy
 
+- name: Seed switchable-backend upstream snippets
+  import_tasks: switchable_proxies.yml
+
 - name: Place caddy environment file
   template:
     src: caddy.env.j2
@@ -79,3 +82,6 @@
     enabled: yes
     daemon_reload: yes
     state: started
+
+- name: Configure restricted caddy-deploy SSH user
+  import_tasks: caddy_deploy_user.yml

@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Ansible-managed (roles/caddy) - forced-command handler for the caddy-deploy
+# SSH user (see tasks/caddy_deploy_user.yml). sshd runs exactly this script,
+# with no arguments, for every login using that key; the real payload - app
+# name and backend - arrives as $SSH_ORIGINAL_COMMAND, the client's original
+# ssh command string. That string is never eval'd or passed to `sh -c`: it is
+# split into an array with `read -ra` and every expansion below is quoted, so
+# nothing in it can be interpreted as shell syntax.
+{% raw %}
+set -euo pipefail
+{% endraw %}
+UPSTREAMS_DIR="{{ caddy_upstreams_dir }}"
+
+# Known switchable app names, rendered from caddy_switchable_proxies so this
+# script only ever accepts apps Ansible actually knows about.
+ALLOWED_APPS=({{ caddy_switchable_proxies | map(attribute='name') | map('quote') | join(' ') }})
+{% raw %}
+fail() {
+  echo "caddy-set-upstream: $1" >&2
+  exit 1
+}
+
+[ -n "${SSH_ORIGINAL_COMMAND:-}" ] || fail "no command supplied (expected: <app> <ip:port>)"
+
+read -ra args <<< "$SSH_ORIGINAL_COMMAND"
+[ "${#args[@]}" -eq 2 ] || fail "expected exactly 2 args (<app> <ip:port>), got ${#args[@]}"
+
+app="${args[0]}"
+backend="${args[1]}"
+
+app_known=0
+for allowed in "${ALLOWED_APPS[@]}"; do
+  if [ "$app" = "$allowed" ]; then
+    app_known=1
+    break
+  fi
+done
+[ "$app_known" -eq 1 ] || fail "unknown app '$app'"
+
+[[ "$backend" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$ ]] || fail "backend '$backend' is not a valid ip:port"
+
+dest="${UPSTREAMS_DIR}/${app}.conf"
+tmp="$(mktemp "${UPSTREAMS_DIR}/.${app}.conf.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+
+printf 'reverse_proxy %s\n' "$backend" > "$tmp"
+chmod 0640 "$tmp"
+{% endraw %}
+chgrp "{{ caddy_group }}" "$tmp"
+# Atomic: mv is a single rename() within the same directory/filesystem, so a
+# concurrent caddy reload can never observe a half-written file.
+mv -f "$tmp" "$dest"
+
+if ! {{ caddy_install_path }} reload --config {{ caddy_config_dir }}/Caddyfile --force; then
+  fail "caddy reload failed"
+fi
