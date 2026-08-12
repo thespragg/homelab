@@ -1,6 +1,7 @@
 proxmox_paperless_container_id: 123
 proxmox_goaly_container_id: 125
 proxmox_immich_container_id: 127
+proxmox_seafile_container_id: 128
 
 # Used by playbooks/immich.yml's titan-side preamble to set the mp0 bind
 # mount (root@pam-only, so it's pct-managed like keyctl - see immich.tf).
@@ -9,8 +10,21 @@ proxmox_immich_container_id: 127
 immich_zfs_dataset_path: /Media/immich-data
 immich_container_mount_path: /data/immich
 
+# Used by playbooks/seafile.yml's titan-side preamble to set the mp0 bind
+# mount (root@pam-only, so it's pct-managed - see seafile.tf).
+# seafile_container_mount_path must match roles/seafile's
+# seafile_upload_location default (both describe the same mountpoint from
+# opposite sides of the bind).
+seafile_zfs_dataset_path: /Media/seafile-data
+seafile_container_mount_path: /data/seafile
+
 sanoid_datasets:
   - name: Media/immich-data
+    hourly: 24
+    daily: 14
+    weekly: 8
+    monthly: 12
+  - name: Media/seafile-data
     hourly: 24
     daily: 14
     weekly: 8

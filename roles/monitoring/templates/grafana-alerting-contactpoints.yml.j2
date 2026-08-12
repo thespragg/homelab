@@ -1,11 +1,16 @@
 apiVersion: 1
 
 contactPoints:
+{% for cp in monitoring_contact_points %}
   - orgId: 1
-    name: immich-discord
+    name: {{ cp.name }}
     receivers:
-      - uid: immich_discord_webhook
+      # webhook_var names a vault_* variable (inventory/group_vars/all/vars.yaml)
+      # resolved by name here so this template stays generic across services
+      # without renaming/re-encrypting the underlying secret.
+      - uid: {{ cp.name | regex_replace('[^a-zA-Z0-9]', '_') }}_webhook
         type: discord
         settings:
-          url: "{{ vault_immich_alerts_discord_webhook }}"
+          url: "{{ vars[cp.webhook_var] }}"
         disableResolveMessage: false
+{% endfor %}

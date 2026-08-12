@@ -1,0 +1,32 @@
+seafile_dir: /opt/seafile
+
+# Pinned to a specific patch release, not the floating `13.0-latest` tag -
+# see iac-conventions on version pinning. seafileltd/notification-server is
+# a separate image/release cadence from seafileltd/seafile-mc; 13.0.21 is
+# the closest stable pinned tag on the same 13.0 major/minor line.
+seafile_version: "13.0.25"
+seafile_notification_server_version: "13.0.21"
+seafile_mariadb_version: "10.11"
+seafile_redis_version: "7"
+seafile_memcached_version: "1.6.34"
+
+seafile_port: 8082
+seafile_hostname: files.internal.thespragg.dev
+seafile_allowed_hosts: []
+
+seafile_upload_location: /data/seafile
+seafile_db_data_location: /data/seafile/mariadb
+
+seafile_admin_email: admin@thespragg.dev
+seafile_admin_password: "{{ vault_seafile_admin_password }}"
+
+# Root password: only used by the seafile container on first boot to create
+# the ccnet_db/seafile_db/seahub_db schemas and the ongoing app DB user
+# below (also what roles/restic's mysqldump pre_commands authenticate with,
+# since it needs read access across all three DBs). db_password is the
+# ongoing app user Seafile itself connects with after that first-boot setup.
+seafile_db_root_password: "{{ vault_seafile_db_root_password }}"
+seafile_db_user: seafile
+seafile_db_password: "{{ vault_seafile_db_password }}"
+
+seafile_jwt_secret: "{{ vault_seafile_jwt_secret }}"

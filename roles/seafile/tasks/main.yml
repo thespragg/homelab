@@ -1,0 +1,118 @@
+- name: Install docker dependencies
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present
+    update_cache: yes
+
+- name: Create docker apt keyrings directory
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
+- name: Download docker apt key
+  get_url:
+    url: https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: '0644'
+
+- name: Add docker apt repository
+  deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/{{ ansible_distribution | lower }}
+    suites: "{{ ansible_distribution_release }}"
+    components: stable
+    signed_by: /etc/apt/keyrings/docker.asc
+    state: present
+    enabled: yes
+
+- name: Install docker
+  apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+    update_cache: yes
+
+- name: Ensure docker is started and enabled
+  systemd:
+    name: docker
+    state: started
+    enabled: yes
+
+- name: Create seafile directory
+  file:
+    path: "{{ seafile_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Create seafile upload directory
+  file:
+    path: "{{ seafile_upload_location }}"
+    state: directory
+    mode: '0755'
+
+- name: Create seafile mariadb data directory
+  # No mode: MariaDB's own container entrypoint chowns/chmods this as part of
+  # initialization (refuses to start on a data dir it doesn't own) - enforcing
+  # a mode here would fight that every run, same reasoning as Immich's
+  # postgres data directory task (roles/immich/tasks/main.yml).
+  file:
+    path: "{{ seafile_db_data_location }}"
+    state: directory
+
+- name: Place docker compose file
+  template:
+    src: docker-compose.yml.j2
+    dest: "{{ seafile_dir }}/docker-compose.yml"
+    mode: '0644'
+  no_log: true
+
+- name: Allow Seafile through firewall
+  # ufw governs the host's own INPUT chain only - it does NOT restrict a
+  # docker-published port on its own, see the DOCKER-USER task below and the
+  # matching comment in roles/immich/tasks/main.yml (verified live there).
+  # Kept for defense-in-depth / host-originated traffic.
+  ufw:
+    rule: allow
+    port: "{{ seafile_port }}"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ seafile_allowed_hosts }}"
+
+- name: Restrict Seafile's published port to allowed hosts in DOCKER-USER
+  # DOCKER-USER is the chain Docker guarantees runs before its own
+  # per-container ACCEPT rules - the only place a rule can actually restrict
+  # a docker-published port. Same pattern as roles/immich/tasks/main.yml,
+  # including templating into ufw's after.rules to avoid a second,
+  # conflicting persistence mechanism (iptables-persistent Conflicts: ufw).
+  blockinfile:
+    path: /etc/ufw/after.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - seafile DOCKER-USER"
+    insertbefore: "^COMMIT"
+    block: |
+      {% for host in seafile_allowed_hosts %}
+      -A DOCKER-USER -p tcp -s {{ host }} --dport {{ seafile_port }} -j ACCEPT
+      {% endfor %}
+      -A DOCKER-USER -p tcp --dport {{ seafile_port }} -j DROP
+  notify: Reload ufw
+
+- name: Start seafile stack
+  # shell required: no community.docker collection dependency declared in this
+  # repo yet; detect real changes from docker compose's own per-container
+  # status output instead (it logs to stderr, not stdout).
+  shell: "docker compose -f {{ seafile_dir }}/docker-compose.yml up -d"
+  args:
+    chdir: "{{ seafile_dir }}"
+  register: seafile_compose_up
+  changed_when: >-
+    'Started' in seafile_compose_up.stderr or
+    'Created' in seafile_compose_up.stderr or
+    'Recreated' in seafile_compose_up.stderr

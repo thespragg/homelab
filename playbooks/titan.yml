@@ -7,3 +7,4 @@
 - import_playbook: goaly.yml
 - import_playbook: immich.yml
 - import_playbook: ci.yml
+- import_playbook: seafile.yml

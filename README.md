@@ -229,6 +229,56 @@ Rollback is repointing the symlink at an older release and `systemctl restart go
 The app has no auth, so ufw only admits Caddy: it's served at
 `https://goaly.internal.thespragg.dev` (Caddy + AdGuard rewrite), not directly.
 
+## Seafile
+
+`seafile` is a self-hosted file sync/share server (Community Edition) in its own LXC on
+Titan (10.0.40.14, 2 cores/2GB/16GB), for you and your wife. Its library data lives on a
+dedicated ZFS dataset (`Media/seafile-data`, sanoid snapshots + weekly restic backup to B2),
+bind-mounted into the container the same way Immich's is — see the `## Dev box`-adjacent
+Immich notes in this repo's git history / `audits/` for the pattern this followed.
+
+Before the first run, create the ZFS dataset on Titan (not Ansible-managed — same reasoning
+as Immich's `Media/immich-data`):
+
+```bash
+zfs create -o compression=zstd -o atime=off -o xattr=sa Media/seafile-data
+```
+
+Then provision it like any other Titan LXC:
+
+```bash
+cd terraform/titan && terraform apply
+ansible-playbook playbooks/seafile.yml
+```
+
+The role runs Docker CE with `seafileltd/seafile-mc` + MariaDB + Redis + memcached +
+`notification-server` (docker-compose, pinned versions in `roles/seafile/defaults/main.yml`).
+No full-text file-content search — that's a Seafile Pro-only feature (free for ≤3 users, but
+a separate closed-source image/license), not available in CE regardless of what's deployed
+alongside it. It's served at `https://files.internal.thespragg.dev` (Caddy + AdGuard
+rewrite), ufw + `DOCKER-USER` restrict direct access to the LAN.
+
+Backups (`roles/restic`, `inventory/host_vars/seafile/vars.yml`): weekly (Sun 03:30, matching
+Immich's cadence), `mysqldump` of all three Seafile databases (`ccnet_db`/`seafile_db`/
+`seahub_db`) plus the library data under `/data/seafile`, retention `weekly:8/monthly:12/
+yearly:3`. A Grafana dead-man's-switch alert fires if no successful backup check-in arrives
+within 1.5x that interval (`roles/monitoring`'s alerting templates, generalized to loop over
+`monitoring_deadmansswitches` in `inventory/group_vars/all/vars.yaml` when this was added —
+Immich's existing alert now goes through the same mechanism).
+
+**Manual, one-time steps:**
+
+```bash
+cp inventory/host_vars/seafile/vault.yml.example inventory/host_vars/seafile/vault.yml
+# edit inventory/host_vars/seafile/vault.yml with real values, then:
+ansible-vault encrypt inventory/host_vars/seafile/vault.yml
+```
+
+After the first deploy, log into Seahub as the provisioned admin
+(`seafile_admin_email`/`vault_seafile_admin_password`) and add your wife's account from the
+admin panel — Seafile's docker env only provisions one admin account declaratively,
+registration is otherwise closed.
+
 ## OPNsense web UI
 
 `http://10.0.10.1` from the management VLAN, or `http://10.0.20.1` from LAN.

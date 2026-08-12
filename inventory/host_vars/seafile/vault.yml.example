@@ -1,0 +1,22 @@
+# Copy this to vault.yml and fill in your values, then encrypt it:
+#   cp inventory/host_vars/seafile/vault.yml.example inventory/host_vars/seafile/vault.yml
+#   ansible-vault encrypt inventory/host_vars/seafile/vault.yml
+# (vault.yml itself is not gitignored — it must never be committed unencrypted)
+
+# MariaDB root password - used once on first boot to create the Seafile
+# schemas/app DB user, and by roles/restic's mysqldump pre_commands
+# (host_vars/seafile/vars.yml's restic_jobs) for full read access.
+# vault_seafile_db_root_password: "changeme"
+
+# Ongoing app DB user password Seafile itself connects with after first-boot
+# setup (distinct from the root password above).
+# vault_seafile_db_password: "changeme"
+
+# Seafile's own admin account, created on first boot. This is the login for
+# the account you and your wife will use - add her as a second user via the
+# Seahub admin panel after first deploy (see README.md).
+# vault_seafile_admin_password: "changeme"
+
+# Random secret used to sign internal JWTs between the seafile and
+# notification-server containers. Generate with: openssl rand -hex 32
+# vault_seafile_jwt_secret: "changeme"

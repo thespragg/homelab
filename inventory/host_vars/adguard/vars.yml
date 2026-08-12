@@ -26,6 +26,8 @@ adguard_rewrites:
     answer: "10.0.40.200"
   - domain: "dev.host.internal.thespragg.dev"
     answer: "10.0.40.10"
+  - domain: "seafile.host.internal.thespragg.dev"
+    answer: "10.0.40.14"
   - domain: "*.dev.internal.thespragg.dev"
     answer: "10.0.40.4" # caddy - terminates TLS then proxies to the port in the subdomain
   - domain: "apollo.internal.thespragg.dev"
@@ -47,6 +49,8 @@ adguard_rewrites:
   - domain: "goaly.internal.thespragg.dev"
     answer: "10.0.40.4"
   - domain: "ai.internal.thespragg.dev"
+    answer: "10.0.40.4"
+  - domain: "files.internal.thespragg.dev"
     answer: "10.0.40.4"
 
 adguard_user_rules:

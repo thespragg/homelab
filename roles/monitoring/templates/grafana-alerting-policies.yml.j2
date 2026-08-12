@@ -2,10 +2,16 @@ apiVersion: 1
 
 policies:
   - orgId: 1
-    receiver: immich-discord
+    # Root receiver: every contact point currently in use is the same
+    # Discord webhook, so falling back to the first configured one is
+    # equivalent to today's behavior. Revisit if monitoring_contact_points
+    # ever holds contact points that should each have their own default.
+    receiver: {{ monitoring_contact_points[0].name }}
     group_by: ['alertname']
     routes:
-      - receiver: immich-discord
+{% for dms in monitoring_deadmansswitches %}
+      - receiver: {{ dms.contact_point }}
         object_matchers:
-          - ['service', '=', 'immich']
+          - ['service', '=', '{{ dms.name }}']
         continue: false
+{% endfor %}

@@ -7,6 +7,37 @@ restic_b2_bucket: spragg-homelab-backups
 # never crosses the OPNsense firewall.
 loki_push_url: http://10.0.40.8:3100/loki/api/v1/push
 
+# Grafana dead-man's-switch alerting (roles/monitoring's
+# grafana-alerting-*.yml.j2 templates loop over these instead of hardcoding
+# one rule/contact-point/route per service - generalized when Seafile was
+# added, migrating Immich's existing rule onto the same mechanism rather than
+# duplicating another one-off block). webhook_var names a vault_* variable
+# resolved at template-render time via Ansible's `vars[...]` lookup, so
+# adding a service here never requires renaming/re-encrypting an existing
+# secret.
+monitoring_contact_points:
+  - name: immich-discord
+    webhook_var: vault_immich_alerts_discord_webhook
+
+# One entry per restic-backed service with its own dead-man's-switch alert.
+# window_hours is 1.5x the job's schedule interval (matches the reasoning
+# restic_jobs already documents per-service) - both entries below are weekly
+# jobs, so both land on 252h (1.5 * 168h). The host-wide sanoid/ZFS-snapshot
+# rule isn't here: it already covers every dataset with a single check-in
+# (job="sanoid", name="titan"), so it stays a standalone block in
+# grafana-alerting-rules.yml.j2 instead of joining this per-service loop.
+monitoring_deadmansswitches:
+  - name: immich
+    folder: Immich
+    title: Immich restic backup missing
+    window_hours: 252
+    contact_point: immich-discord
+  - name: seafile
+    folder: Seafile
+    title: Seafile restic backup missing
+    window_hours: 252
+    contact_point: immich-discord
+
 ssh_authorized_keys:
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDybCE37umMe9ncx/tui+ahFL5cFCPXfY8GElM9ib0HM alistair.spragg@gmail.com"
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIgl6d6O1IfW9QO/0m7n0pUsxehSSz660IbBOOPFfzYB thespragg@alistair-desktop"

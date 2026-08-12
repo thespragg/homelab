@@ -1,0 +1,40 @@
+seafile_allowed_hosts:
+  - 10.0.40.0/24
+
+restic_jobs:
+  - name: seafile
+    type: filesystem
+    repository_path: seafile/seafile
+    # Weekly, matching Immich's actual (not target-spec-default) cadence - low
+    # write volume doesn't justify nightly B2 cost. 03:30 stays staggered
+    # after Immich's own 03:00 dump (host_vars/immich/vars.yml) and clear of
+    # the sanoid integrity-check timer (Monday 04:00).
+    schedule: weekly
+    day: "Sun"
+    time: "03:30"
+    paths:
+      - /data/seafile
+    # MariaDB (the seafile_db container) is never stopped, so its raw on-disk
+    # files under seafile_db_data_location are excluded here - a file-level
+    # copy of a live MariaDB data directory isn't a valid backup on its own
+    # (pages can be copied mid-write). The mysqldump output below (written
+    # under /data/seafile/backups, NOT excluded) is the real DB backup.
+    exclude:
+      - "{{ seafile_db_data_location }}"
+    pre_commands:
+      - docker compose -f /opt/seafile/docker-compose.yml stop seafile notification-server
+      - mkdir -p /data/seafile/backups
+      # MYSQL_PWD (not -p) keeps the password out of the process list - same
+      # reasoning as Immich's PGPASSWORD pre_command.
+      - docker exec -e MYSQL_PWD="{{ seafile_db_root_password }}" seafile_db mysqldump -u root ccnet_db > /data/seafile/backups/ccnet_db.sql
+      - docker exec -e MYSQL_PWD="{{ seafile_db_root_password }}" seafile_db mysqldump -u root seafile_db > /data/seafile/backups/seafile_db.sql
+      - docker exec -e MYSQL_PWD="{{ seafile_db_root_password }}" seafile_db mysqldump -u root seahub_db > /data/seafile/backups/seahub_db.sql
+    post_commands:
+      - docker compose -f /opt/seafile/docker-compose.yml start seafile notification-server
+    # No keep-daily: at a weekly cadence there's at most one snapshot per day
+    # anyway. 8 weekly (~2 months) / 12 monthly (~1 year) / 3 yearly - same
+    # ladder as Immich's actual deployed retention.
+    retention:
+      weekly: 8
+      monthly: 12
+      yearly: 3
