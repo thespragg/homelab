@@ -108,7 +108,7 @@ cd terraform/titan && terraform apply
 
 ## Dev box
 
-`devbox` is a personal .NET development VM on Titan (10.0.40.10, 4 cores/12GB/64GB), so
+`devbox` is a personal .NET development VM on Titan (10.0.40.10, 4 cores/16GB/128GB), so
 Rider (JetBrains Gateway) and VS Code (Remote-SSH) give the same environment from both an
 arm64 Mac and an x64 workstation without syncing files between them. It's a VM rather than
 an LXC (unlike the rest of Titan's workloads) because it needs both nested Docker
