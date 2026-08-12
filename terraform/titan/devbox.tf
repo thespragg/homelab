@@ -67,7 +67,7 @@ resource "proxmox_virtual_environment_vm" "devbox" {
   disk {
     datastore_id = "ContainerStorage"
     interface    = "scsi0"
-    size         = 64
+    size         = 128
     import_from  = proxmox_download_file.devbox_image.id
   }
 

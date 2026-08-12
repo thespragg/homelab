@@ -117,13 +117,29 @@
   # own ~/.docker/config.json - the same user the runner job's
   # `docker -H ssh://...` pulls execute as. A login here as root would leave
   # every runner job's pull unauthenticated against a private GHCR image.
-  community.docker.docker_login:
-    registry_url: ghcr.io
-    username: "{{ ci_github_username }}"
-    password: "{{ ci_ghcr_pat }}"
+  #
+  # Plain `docker login` (not community.docker.docker_login) because that
+  # module constructs a docker-py client to do its job, which requires
+  # connecting to a local Docker daemon even though `login` itself only
+  # talks to the registry's auth endpoint - this LXC deliberately has no
+  # daemon (CLI-only, see the docker-install task above), so the module
+  # fails here with a "server API version" connection error. The CLI's own
+  # `login` subcommand has no such dependency.
+  shell: |
+    set -euo pipefail
+    echo "${GHCR_PAT}" | docker login ghcr.io -u "{{ ci_github_username }}" --password-stdin
+  args:
+    executable: /bin/bash
+  environment:
+    GHCR_PAT: "{{ ci_ghcr_pat }}"
   become: true
   become_user: "{{ ci_runner_user }}"
   no_log: true
+  # docker login always (re)writes ~/.docker/config.json's auth entry, so
+  # this is honestly "changed" every run - re-authenticating with the same
+  # credential is side-effect-free to repeat, just not a no-op Ansible can
+  # detect without parsing that file's contents itself.
+  changed_when: true
   when:
     - ci_runner_repos | length > 0
     - ci_github_username | length > 0

@@ -1,0 +1,8 @@
+# Copy this to vault.yml and fill in your values, then encrypt it:
+#   ansible-vault encrypt inventory/host_vars/devbox/vault.yml
+# (vault.yml itself is not gitignored — it must never be committed unencrypted)
+
+# Generate in the Tailscale admin console: Settings > Keys > Generate auth key.
+# Use a reusable, tagged key (not one-time-use) so the tailscale role stays safely
+# re-runnable - a one-time-use key would fail on any run after the first.
+# vault_tailscale_auth_key: "tskey-auth-xxxxxxxxxxxx-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"

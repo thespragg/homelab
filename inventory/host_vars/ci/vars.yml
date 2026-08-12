@@ -8,7 +8,8 @@ ci_github_username: thespragg
 # roles/ci/tasks/register-runner.yml and the deploy-platform plan) — populate
 # it per app, starting with a throwaway scratch repo to prove the pipeline
 # end to end before migrating a real app.
-ci_runner_repos: []
+ci_runner_repos:
+  - thespragg/deploy-platform-smoketest
 
 # vault_github_repo_pat / vault_ghcr_pat live in vault.yml (see vault.yml.example
 # for scopes) and are mapped onto ci_github_repo_pat/ci_ghcr_pat in

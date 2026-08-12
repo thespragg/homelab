@@ -129,8 +129,11 @@ set from `devbox_git_user_name`/`devbox_git_user_email` in
 `devbox_nfs_allowed_hosts` (also in `inventory/host_vars/devbox/vars.yml`; defaults to the
 same client machines already trusted for direct postgres access — add your machine's IP if
 it's not one of those). It's reachable directly at 10.0.40.10 on the LAN, or from anywhere
-via the existing Tailscale subnet router (see `playbooks/tailscale.yml`) — no Tailscale
-client is installed on devbox itself. It also resolves internally at
+via the existing Tailscale subnet router (see `playbooks/tailscale.yml`). It also runs its
+own Tailscale client (plain client, not a router — `tailscale_advertise_routes` stays empty;
+auth key in `inventory/host_vars/devbox/vault.yml`, see `vault.yml.example`), so it has its
+own tailnet identity and can reach other tailnet peers directly — e.g. `adb` over Tailscale
+to a phone that's on the tailnet but not part of any advertised subnet. It also resolves internally at
 `dev.host.internal.thespragg.dev` (direct to the VM, not through Caddy — devbox doesn't run a
 web service to proxy), and is pre-added to `postgres_allowed_hosts` in
 `inventory/host_vars/postgres/vars.yml` so local dev work can reach the shared postgres

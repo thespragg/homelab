@@ -1,3 +1,8 @@
+# Plain tailnet client (not a subnet router - tailscale_advertise_routes stays at its
+# empty default) so devbox can reach other tailnet peers directly, e.g. adb over Tailscale
+# to a phone that isn't part of any advertised subnet.
+tailscale_auth_key: "{{ vault_tailscale_auth_key }}"
+
 devbox_dotnet_versions:
   - "9.0"
   - "10.0"

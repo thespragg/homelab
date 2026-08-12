@@ -39,9 +39,25 @@
     creates: "{{ github_runner_dir }}/run.sh"
 
 - name: Install runner dependencies
+  # No dedicated module for the runner's bundled dependency-install script;
+  # it has no built-in idempotency marker of its own, so `creates:` a
+  # sentinel this task pair owns, touched below only when the script
+  # actually ran - otherwise every playbook run re-executes it and reports
+  # changed regardless of whether apt had anything left to do.
   command: "{{ github_runner_dir }}/bin/installdependencies.sh"
   args:
     chdir: "{{ github_runner_dir }}"
+    creates: "{{ github_runner_dir }}/.installdependencies_done"
+  register: github_runner_install_deps
+
+- name: Mark runner dependencies installed
+  file:
+    path: "{{ github_runner_dir }}/.installdependencies_done"
+    state: touch
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_group }}"
+    mode: '0644'
+  when: github_runner_install_deps.changed
 
 - name: Check if runner is already configured
   stat:
