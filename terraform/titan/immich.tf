@@ -17,8 +17,17 @@ resource "proxmox_virtual_environment_container" "immich" {
     nesting = true
   }
 
+  # features: keyctl is Ansible-managed (see comment above). operating_system
+  # and initialization.user_account: the provider's Read doesn't return
+  # template_file_id or cloud-init SSH keys for a container it didn't itself
+  # create - re-declaring them here after `terraform import` reads back as a
+  # ForceNew diff every plan (same class of issue as devbox_image's `url` in
+  # devbox.tf), destroying and recreating a live container for no real change.
+  # mount_point: mp0 is Ansible-managed too (see comment above) - it's on the
+  # real container but deliberately absent from this config, which would
+  # otherwise read as "remove it" (also ForceNew) every plan.
   lifecycle {
-    ignore_changes = [features]
+    ignore_changes = [features, operating_system, initialization[0].user_account, mount_point]
   }
 
   operating_system {

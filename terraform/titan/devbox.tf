@@ -1,8 +1,3 @@
-# devbox is a VM, not an LXC, unlike the rest of Titan's workloads: it needs
-# both nested Docker (Testcontainers) and a kernel NFS server, and the latter
-# can't run inside an LXC container (even privileged) without giving up most
-# of the isolation LXC exists for. A VM gets both natively.
-
 resource "proxmox_download_file" "devbox_image" {
   content_type = "import"
   datastore_id = "local"
@@ -10,13 +5,17 @@ resource "proxmox_download_file" "devbox_image" {
   url          = "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
   file_name    = "debian-12-genericcloud-amd64.qcow2"
   overwrite    = false
+
+  # This resource was terraform-imported after the fact (it predates this
+  # state file) - the provider's Read doesn't return `url` for a file it
+  # didn't itself download, so it reads back empty and would otherwise show
+  # a permanent diff that forces replacement (url is ForceNew) on every
+  # plan, destroying and re-downloading a file that ci.tf also depends on.
+  lifecycle {
+    ignore_changes = [url]
+  }
 }
 
-# Proxmox's own cloud-init (ciuser) doesn't actually enable root SSH login on
-# Debian's cloud image - the image ships with cloud-init's disable_root=true,
-# which redirects the top-level ssh_authorized_keys shorthand to the distro's
-# default user instead of root. An explicit `users:` entry for root bypasses
-# that redirect.
 resource "proxmox_virtual_environment_file" "devbox_cloud_init" {
   content_type = "snippets"
   datastore_id = "local"
@@ -35,6 +34,18 @@ resource "proxmox_virtual_environment_file" "devbox_cloud_init" {
       %{~endfor~}
     EOF
   }
+
+  # Same class of issue as devbox_image's `url` above: this resource was
+  # terraform-imported after the fact, and the provider's Read doesn't return
+  # `source_raw` content for a file it didn't itself upload - it reads back
+  # empty and would otherwise show a permanent diff that forces replacement
+  # (source_raw is ForceNew), which then cascades into replacing devbox
+  # itself via user_data_file_id below. Trade-off: editing ssh_public_keys or
+  # the cloud-config body now requires `terraform taint` (or re-import) to
+  # actually push the change, since drift here is deliberately invisible.
+  lifecycle {
+    ignore_changes = [source_raw]
+  }
 }
 
 resource "proxmox_virtual_environment_vm" "devbox" {
@@ -48,7 +59,7 @@ resource "proxmox_virtual_environment_vm" "devbox" {
   }
 
   memory {
-    dedicated = 12288
+    dedicated = 16384
   }
 
   scsi_hardware = "virtio-scsi-pci"
@@ -91,5 +102,17 @@ resource "proxmox_virtual_environment_vm" "devbox" {
   on_boot = true
   started = true
 
+  # Proxmox-level delete lock: blocks removal via API/CLI/GUI regardless of
+  # Terraform. Belt-and-suspenders alongside the lifecycle guard below.
+  protection = true
+
   tags = ["ansible"]
+
+  # devbox holds state (Testcontainers volumes, NFS exports, dev work) that
+  # would be painful to lose. Any plan that would destroy or replace this VM
+  # - including forced replacements from attribute changes - must error out
+  # instead of proceeding.
+  lifecycle {
+    prevent_destroy = true
+  }
 }

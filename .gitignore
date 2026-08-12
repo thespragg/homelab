@@ -7,5 +7,9 @@ build/
 *.img.bz2
 OPNsense-*.img.bz2
 terraform/**/tfplan
+terraform.tfstate
+terraform.tfstate.backup
+*.tfstate
+*.tfstate.backup
 .claude/settings.local.json
 .claude/scheduled_tasks.lock

@@ -11,8 +11,14 @@ resource "proxmox_virtual_environment_container" "paperless" {
     nesting = true
   }
 
+  # features: keyctl is Ansible-managed (see comment above). operating_system
+  # and initialization.user_account: the provider's Read doesn't return
+  # template_file_id or cloud-init SSH keys for a container it didn't itself
+  # create - re-declaring them here after `terraform import` reads back as a
+  # ForceNew diff every plan (same class of issue as devbox_image's `url` in
+  # devbox.tf), destroying and recreating a live container for no real change.
   lifecycle {
-    ignore_changes = [features]
+    ignore_changes = [features, operating_system, initialization[0].user_account]
   }
 
   operating_system {
