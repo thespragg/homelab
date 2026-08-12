@@ -59,7 +59,7 @@ resource "proxmox_virtual_environment_vm" "devbox" {
   }
 
   memory {
-    dedicated = 16384
+    dedicated = 14336
   }
 
   scsi_hardware = "virtio-scsi-pci"
