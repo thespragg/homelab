@@ -57,5 +57,37 @@ services:
     healthcheck:
       disable: false
 
+{% if immich_pet_tagger_enabled %}
+  pet-tagger:
+    image: ghcr.io/tedornitier/immich-pet-tagger:{{ immich_pet_tagger_version }}
+    container_name: immich_pet_tagger
+    restart: always
+    depends_on:
+      - immich-server
+    # No auth on this UI (upstream's own security note) - bound like
+    # immich-server itself and restricted to immich_allowed_hosts by the
+    # ufw/DOCKER-USER rules below, never exposed further than that.
+    # Container listens on 8000 internally - 2287 is only the published
+    # host-side port (matches upstream's own docker-compose.yml).
+    ports:
+      - "{{ immich_pet_tagger_bind_address }}:{{ immich_pet_tagger_port }}:8000"
+    volumes:
+      - "{{ immich_pet_tagger_data_location }}:/data"
+      - model-cache-pet-tagger:/root/.cache
+    environment:
+      IMMICH_URL: http://immich-server:2283
+      IMMICH_EXTERNAL_URL: "{{ immich_pet_tagger_external_url }}"
+      IMMICH_API_KEY: "{{ vault_immich_pet_tagger_api_key }}"
+      TAG_NAME: "{{ immich_pet_tagger_tag_name }}"
+      POLL_INTERVAL: "{{ immich_pet_tagger_poll_interval }}"
+      THRESHOLD: "{{ immich_pet_tagger_threshold }}"
+      GPU_WORKERS: "1"
+    healthcheck:
+      disable: false
+{% endif %}
+
 volumes:
   model-cache:
+{% if immich_pet_tagger_enabled %}
+  model-cache-pet-tagger:
+{% endif %}

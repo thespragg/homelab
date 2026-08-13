@@ -69,6 +69,13 @@
     path: "{{ immich_db_data_location }}"
     state: directory
 
+- name: Create immich-pet-tagger data directory
+  file:
+    path: "{{ immich_pet_tagger_data_location }}"
+    state: directory
+    mode: '0755'
+  when: immich_pet_tagger_enabled
+
 - name: Place docker compose file
   template:
     src: docker-compose.yml.j2
@@ -83,6 +90,61 @@
     src: generate-manifest.sh.j2
     dest: "{{ immich_dir }}/generate-manifest.sh"
     mode: '0755'
+
+- name: Start immich stack
+  # shell required: no community.docker collection dependency declared in this
+  # repo yet; detect real changes from docker compose's own per-container
+  # status output instead (it logs to stderr, not stdout).
+  #
+  # Deliberately runs before the firewall tasks below (moved up from the end
+  # of this file): the immich_default network the "allow intra-stack
+  # traffic" rule depends on only exists once compose has created it, and on
+  # a first-ever deploy this is the task that creates it. The live
+  # DOCKER-USER chain isn't actually updated until the Reload ufw handler
+  # fires at the end of the play regardless of task order, so this doesn't
+  # widen the already-published ports' exposure window any further than it
+  # already was.
+  shell: "docker compose -f {{ immich_dir }}/docker-compose.yml up -d"
+  args:
+    chdir: "{{ immich_dir }}"
+  register: immich_compose_up
+  changed_when: >-
+    'Started' in immich_compose_up.stderr or
+    'Created' in immich_compose_up.stderr or
+    'Recreated' in immich_compose_up.stderr
+
+- name: Look up the immich_default docker network's bridge interface
+  # No community.docker collection dependency for network inspection (same
+  # as the compose task above). Bridge interface names are `br-<first 12 of
+  # the network ID>` - read-only, hence changed_when: false.
+  command: >-
+    docker network inspect immich_default
+    --format {% raw %}'br-{{slice .Id 0 12}}'{% endraw %}
+  register: immich_docker_network_bridge
+  changed_when: false
+
+- name: Allow immich stack containers to reach each other's published ports
+  # DOCKER-USER filters ALL bridge-forwarded traffic, not just host-external
+  # traffic - discovered live when pet-tagger (the first container in this
+  # stack to call another container's published port instead of just
+  # talking to postgres/redis) timed out connecting to immich-server:2283,
+  # because its own bridge-internal IP isn't in immich_allowed_hosts and hit
+  # the same DROP rule meant for external hosts. This ACCEPT rule for
+  # traffic staying within the compose stack's own bridge must land *above*
+  # the per-port restriction blocks below, since iptables evaluates
+  # DOCKER-USER top-to-bottom and first match wins. insertbefore only
+  # controls placement the first time a marked block is created - pinned to
+  # the immich DOCKER-USER block's own marker (rather than "^COMMIT", which
+  # would land after whatever blocks already exist below it) so this stays
+  # correctly ordered even on hosts where the per-port blocks were already
+  # present before this task existed.
+  blockinfile:
+    path: /etc/ufw/after.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - immich docker network ICC"
+    insertbefore: "^# BEGIN ANSIBLE MANAGED BLOCK - immich DOCKER-USER"
+    block: |
+      -A DOCKER-USER -i {{ immich_docker_network_bridge.stdout }} -o {{ immich_docker_network_bridge.stdout }} -j ACCEPT
+  notify: Reload ufw
 
 - name: Allow Immich through firewall
   # ufw governs the host's own INPUT chain only. Docker's port publishing
@@ -119,15 +181,28 @@
       -A DOCKER-USER -p tcp --dport {{ immich_port }} -j DROP
   notify: Reload ufw
 
-- name: Start immich stack
-  # shell required: no community.docker collection dependency declared in this
-  # repo yet; detect real changes from docker compose's own per-container
-  # status output instead (it logs to stderr, not stdout).
-  shell: "docker compose -f {{ immich_dir }}/docker-compose.yml up -d"
-  args:
-    chdir: "{{ immich_dir }}"
-  register: immich_compose_up
-  changed_when: >-
-    'Started' in immich_compose_up.stderr or
-    'Created' in immich_compose_up.stderr or
-    'Recreated' in immich_compose_up.stderr
+- name: Allow immich-pet-tagger through firewall
+  # Same defense-in-depth caveat as the immich_port rule above - DOCKER-USER
+  # (below) is what actually enforces this.
+  ufw:
+    rule: allow
+    port: "{{ immich_pet_tagger_port }}"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ immich_allowed_hosts }}"
+  when: immich_pet_tagger_enabled
+
+- name: Restrict immich-pet-tagger's published port to allowed hosts in DOCKER-USER
+  # Separate marker from the immich_port block above so either service's
+  # rules can be templated/removed independently.
+  blockinfile:
+    path: /etc/ufw/after.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - immich-pet-tagger DOCKER-USER"
+    insertbefore: "^COMMIT"
+    block: |
+      {% for host in immich_allowed_hosts %}
+      -A DOCKER-USER -p tcp -s {{ host }} --dport {{ immich_pet_tagger_port }} -j ACCEPT
+      {% endfor %}
+      -A DOCKER-USER -p tcp --dport {{ immich_pet_tagger_port }} -j DROP
+  notify: Reload ufw
+  when: immich_pet_tagger_enabled
