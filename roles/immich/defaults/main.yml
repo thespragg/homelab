@@ -15,3 +15,31 @@ immich_db_data_location: /data/immich/postgres
 immich_db_name: immich
 immich_db_username: postgres
 immich_db_password: "{{ vault_immich_db_password }}"
+
+# immich-pet-tagger (https://github.com/tedornitier/immich-pet-tagger) - tags
+# pets as Immich "Person" entries via CLIP/YOLO, same pattern as human face
+# recognition. Runs as a sidecar in this role's own compose file (like
+# paperless_tika_enabled) rather than its own role/container: it's tightly
+# coupled to this one Immich instance and CPU-light enough not to need its
+# own LXC/terraform resource. immich_pet_tagger_data_location lives under
+# immich_upload_location so it rides along in the existing restic job
+# without a separate backup entry.
+immich_pet_tagger_enabled: true
+immich_pet_tagger_version: v1.7.1-cpu
+immich_pet_tagger_bind_address: 0.0.0.0
+immich_pet_tagger_port: 2287
+immich_pet_tagger_data_location: /data/immich/pet-tagger
+# Browser-facing Immich URL pet-tagger links back to - same host, Immich's
+# own bound port, no reverse proxy in front of Immich in this repo.
+immich_pet_tagger_external_url: "http://10.0.40.13:{{ immich_port }}"
+immich_pet_tagger_tag_name: pet-tagger-review
+immich_pet_tagger_poll_interval: 3600
+immich_pet_tagger_threshold: 0.8
+# vault_immich_pet_tagger_api_key: set in host_vars/immich/vault.yml.
+# Immich has no non-interactive way to mint this ahead of time - it requires
+# a logged-in admin session against an Immich that already has an admin
+# account (bootstrapped once via the web UI, same as any Immich first-run).
+# Generate it manually: Immich UI -> Account Settings -> API Keys -> New API
+# Key, scoped to only asset.read, asset.view, person.create, person.read,
+# person.update, person.delete, person.reassign, face.create, face.read,
+# face.delete, tag.create, tag.asset - not a full-access key.

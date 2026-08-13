@@ -1,3 +1,18 @@
+- name: Flush DOCKER-USER chain before reapplying
+  # DOCKER-USER is created (empty) by the docker daemon, not by ufw, so it
+  # never gets the `:ChainName - [0:0]` reset that ufw's own chains get from
+  # after.rules' iptables-restore format - `ufw reload` re-applies our
+  # `-A DOCKER-USER ...` lines as pure appends against whatever's already
+  # live, silently duplicating them on every reload/boot instead of
+  # replacing them (confirmed live: 18 duplicate pairs had accumulated for
+  # immich_port alone). Flushing first makes the live chain always exactly
+  # match after.rules - our own file is the only thing that legitimately
+  # puts rules here, so flushing it is safe. No module covers "flush one
+  # non-ufw-owned chain", hence command.
+  command: iptables -F DOCKER-USER
+  listen: Reload ufw
+
 - name: Reload ufw
   ufw:
     state: reloaded
+  listen: Reload ufw
