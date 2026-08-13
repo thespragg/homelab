@@ -13,5 +13,13 @@ paperless_consume_location: /data/paperless/consume
 paperless_timezone: Europe/London
 paperless_ocr_language: eng
 
+# Tika + Gotenberg give paperless-ngx the ability to index and preview
+# Office formats (docx/xlsx/pptx/odt/...) by converting them to PDF before
+# the normal consume pipeline runs. Pinned to specific tags rather than
+# `latest` - see iac-conventions on version pinning.
+paperless_tika_enabled: true
+paperless_gotenberg_version: "8.35.0"
+paperless_tika_version: "3.3.1.0"
+
 paperless_db_name: paperless
 paperless_db_username: paperless_user

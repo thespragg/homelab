@@ -27,11 +27,15 @@ resource "proxmox_virtual_environment_container" "paperless" {
   }
 
   cpu {
-    cores = 2
+    cores = 3
   }
 
+  # Bumped from 2048 for Tika + Gotenberg (roles/paperless), added to
+  # convert/index Office documents - Tika's JVM and Gotenberg's
+  # LibreOffice/Chromium conversions both add real memory pressure on top
+  # of the webserver/broker containers already running here.
   memory {
-    dedicated = 2048
+    dedicated = 3072
   }
 
   disk {

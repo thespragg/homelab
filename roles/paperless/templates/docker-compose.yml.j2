@@ -8,12 +8,35 @@ services:
     healthcheck:
       test: redis-cli ping || exit 1
 
+{% if paperless_tika_enabled %}
+  gotenberg:
+    image: docker.io/gotenberg/gotenberg:{{ paperless_gotenberg_version }}
+    container_name: paperless_gotenberg
+    restart: always
+    # The chromium route is also used by paperless-ngx to convert .eml
+    # files - lock it down so it can't fetch external content or files
+    # outside its own tmp dir.
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=file:///tmp/.*"
+
+  tika:
+    image: docker.io/apache/tika:{{ paperless_tika_version }}
+    container_name: paperless_tika
+    restart: always
+{% endif %}
+
   webserver:
     image: ghcr.io/paperless-ngx/paperless-ngx:{{ paperless_version }}
     container_name: paperless_webserver
     restart: always
     depends_on:
       - broker
+{% if paperless_tika_enabled %}
+      - gotenberg
+      - tika
+{% endif %}
     ports:
       - "{{ paperless_bind_address }}:{{ paperless_port }}:8000"
     volumes:
@@ -33,6 +56,11 @@ services:
       PAPERLESS_OCR_LANGUAGE: "{{ paperless_ocr_language }}"
       PAPERLESS_ADMIN_USER: "{{ paperless_admin_user }}"
       PAPERLESS_ADMIN_PASSWORD: "{{ paperless_admin_password }}"
+{% if paperless_tika_enabled %}
+      PAPERLESS_TIKA_ENABLED: 1
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+{% endif %}
     healthcheck:
       disable: false
 
