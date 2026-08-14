@@ -14,10 +14,26 @@
 - name: Immich DR drill
   hosts: titan
   become: true
+  # This play never applies the restic role to titan, so its default vars
+  # never get loaded on their own. NOT done via vars_files pulling in the
+  # whole roles/restic/defaults/main.yml: play vars_files outranks
+  # group_vars in Ansible's precedence order, so that clobbered
+  # restic_b2_bucket's real value (spragg-homelab-backups, set in
+  # group_vars/all/vars.yaml) with the role's plain fallback default
+  # (homelab-backups) - a bucket this key can't see, so the restore 401'd.
+  # Only the aliases that group_vars doesn't already provide are declared
+  # here, at ordinary play-vars precedence, so nothing overrides a real
+  # group_vars value. restic_version is duplicated from the role default
+  # (0.18.1) rather than sourced from it - keep this in sync if that bumps.
   vars:
     drill_id: "{{ immich_dr_drill_container_id | default(199) }}"
     drill_ip: "{{ immich_dr_drill_ip | default('10.0.40.99') }}"
     drill_restic_repository_path: "immich/immich"
+    restic_version: "0.18.1"
+    restic_repository_backend: b2
+    restic_password: "{{ vault_restic_password }}"
+    restic_b2_key_id: "{{ vault_b2_key_id }}"
+    restic_b2_application_key: "{{ vault_b2_application_key }}"
   tasks:
     - block:
         - block:
@@ -36,6 +52,7 @@
                 pct create {{ drill_id }}
                 local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst
                 --hostname immich-dr-drill
+                --rootfs ContainerStorage:120
                 --cores 2 --memory 4096 --swap 1024
                 --net0 name=eth0,bridge=vmbr0,ip={{ drill_ip }}/24,gw=10.0.40.1
                 --nameserver 8.8.8.8
@@ -134,7 +151,16 @@
                   - /mnt/drill-restore/data/immich/backups:/backups:ro
 
             - name: Wait for scratch postgres to accept connections
-              command: docker exec immich_dr_drill_postgres pg_isready -U postgres
+              # Not pg_isready -U postgres: the official postgres image runs
+              # a *temporary* server to do first-boot init (create
+              # POSTGRES_DB, run init scripts) before restarting into the
+              # real one - pg_isready against the bare socket can succeed
+              # against that temporary instance in the window before the
+              # target DB exists, which then 500s the next task ("database
+              # immich does not exist") even though the server answered
+              # fine. Querying the actual target DB only succeeds once the
+              # real, fully-initialized server is up.
+              command: docker exec immich_dr_drill_postgres psql -U postgres -d immich -tAc "select 1"
               register: drill_pg_ready
               until: drill_pg_ready.rc == 0
               retries: 20
@@ -184,7 +210,16 @@
             ansible_user: root
             # Ephemeral host, fresh host key every run - a real known-hosts
             # comparison would just break next quarter's run.
-            ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+            #
+            # ProxyJump via titan: the control node has no direct route to a
+            # freshly-created LAN IP like drill_ip (confirmed - ping/ssh from
+            # the control node both time out, while titan's own wait_for
+            # against the same IP succeeds immediately, since titan is on
+            # the same bridge as the LXC it just created). Routing through
+            # titan, which demonstrably already has access, avoids relying
+            # on the control node having direct L3 reachability into this
+            # subnet for ephemeral resources.
+            ansible_ssh_common_args: "-o ProxyJump=root@titan -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
             ansible_python_interpreter: auto_silent
 
       always:
