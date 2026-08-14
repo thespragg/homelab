@@ -18,6 +18,11 @@ immich_container_mount_path: /data/immich
 seafile_zfs_dataset_path: /Media/seafile-data
 seafile_container_mount_path: /data/seafile
 
+# Used by playbooks/devbox.yml's titan-side preamble to clear the zvol's
+# default refreservation (see the 2026-08 RAM/storage investigation) - vm_id
+# 124 per terraform/titan/devbox.tf.
+devbox_zfs_disk_dataset: Media/containers/vm-124-disk-0
+
 sanoid_datasets:
   - name: Media/immich-data
     hourly: 24

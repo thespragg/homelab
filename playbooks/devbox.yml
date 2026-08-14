@@ -1,3 +1,22 @@
+# devbox's disk is a raw zvol on titan (Media/containers/vm-124-disk-0).
+# Terraform's `size = 128` (terraform/titan/devbox.tf) only sets the zvol's
+# logical volsize - the provider doesn't expose refreservation, so Proxmox
+# reserves the full 128GB up front by default even though devbox only uses
+# ~48GB. That reservation counts against the whole Media pool's free space
+# (shared by immich/seafile too), not just devbox's own quota, so it's
+# cleared here rather than left as dead weight - see the 2026-08
+# RAM/storage investigation.
+- name: Configure devbox VM host-side ZFS settings
+  hosts: titan
+  become: true
+  tasks:
+    - name: Remove refreservation on devbox's zvol
+      community.general.zfs:
+        name: "{{ devbox_zfs_disk_dataset }}"
+        state: present
+        extra_zfs_properties:
+          refreservation: none
+
 - name: Deploy dev box
   hosts: devbox
   become: true
