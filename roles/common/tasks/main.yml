@@ -54,6 +54,21 @@
     name: en_US.UTF-8
     state: present
 
+# Generating the locale above isn't enough on its own - without this the
+# system default stays LANG=C (the debian-12-standard vztmpl ships with no
+# default locale configured). That bit us on the postgres host: initdb runs
+# as part of `apt install postgresql-*`'s postinst, picks its encoding from
+# the environment's locale at that moment, and with LANG=C it silently
+# defaulted every database to SQL_ASCII/C instead of UTF8 (see
+# roles/postgres's explicit encoding/lc_collate/lc_ctype, which is the
+# actual guardrail for that - this task is host hygiene on top of it).
+- name: Set default system locale
+  lineinfile:
+    path: /etc/default/locale
+    regexp: '^LANG='
+    line: 'LANG=en_US.UTF-8'
+    create: true
+
 - name: Configure the restricted deploy user for the blue/green deploy platform
   import_tasks: deploy-user.yml
   when: deploy_target_enabled | default(false)
