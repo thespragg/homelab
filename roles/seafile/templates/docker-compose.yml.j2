@@ -43,6 +43,15 @@ services:
       SEAFILE_MYSQL_DB_PORT: "3306"
       SEAFILE_MYSQL_DB_USER: "{{ seafile_db_user }}"
       SEAFILE_MYSQL_DB_PASSWORD: "{{ seafile_db_password }}"
+      # Required explicitly by setup-seafile-mysql.sh's auto mode in
+      # 13.0.25 - without them it fails with "Incomplete mysql
+      # configuration parameters, missing ccnet db name parameter" before
+      # creating any of the three databases. Names match what
+      # roles/restic's mysqldump pre_commands (host_vars/seafile/vars.yml)
+      # already assume.
+      SEAFILE_MYSQL_DB_CCNET_DB_NAME: ccnet_db
+      SEAFILE_MYSQL_DB_SEAFILE_DB_NAME: seafile_db
+      SEAFILE_MYSQL_DB_SEAHUB_DB_NAME: seahub_db
       INIT_SEAFILE_MYSQL_ROOT_PASSWORD: "{{ seafile_db_root_password }}"
       TIME_ZONE: Europe/London
       INIT_SEAFILE_ADMIN_EMAIL: "{{ seafile_admin_email }}"
