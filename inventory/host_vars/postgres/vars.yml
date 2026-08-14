@@ -21,6 +21,14 @@ postgres_databases:
     user: goaly_user
     password: "{{ vault_goaly_db_password }}"
 
+# Still SQL_ASCII from before roles/postgres enforced encoding on create -
+# paperless is the only one migrated so far. Drop each name once it's had
+# the same dump/recreate-from-template0 migration.
+postgres_legacy_encoding_databases:
+  - osrs_clan_bot
+  - planr
+  - goaly
+
 restic_jobs:
   - name: osrs-clan-bot
     type: postgres

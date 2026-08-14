@@ -3,3 +3,23 @@ postgres_superuser_password: "{{ vault_postgres_password }}"
 
 postgres_databases: []
 postgres_allowed_hosts: []
+
+# Explicit, because this cluster's template0/template1 ended up SQL_ASCII/C
+# (initdb ran under LANG=C - see roles/common's locale task). template0
+# carries no locale-specific data, so postgresql_db can still fork a
+# properly-encoded database from it regardless of what the cluster's own
+# default is - that's what makes this the actual fix, not just the locale
+# hygiene in roles/common.
+postgres_db_encoding: UTF8
+postgres_db_lc_collate: en_US.UTF-8
+postgres_db_lc_ctype: en_US.UTF-8
+
+# Databases created before the fix above are still SQL_ASCII, inherited from
+# this cluster's original SQL_ASCII/C template0/template1 (see the 2026-08
+# paperless encoding investigation). Postgres refuses to change a database's
+# encoding in place, so postgresql_db can't converge these without a
+# dump/recreate-from-template0 migration (paperless already got one). List
+# each remaining legacy database by name here so the "Create databases" task
+# skips encoding enforcement for exactly those, and nothing else - remove an
+# entry once that database's been migrated.
+postgres_legacy_encoding_databases: []

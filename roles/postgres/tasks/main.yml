@@ -72,9 +72,19 @@
   postgresql_db:
     name: "{{ item.name }}"
     template: template0
+    encoding: "{{ postgres_db_encoding }}"
+    lc_collate: "{{ postgres_db_lc_collate }}"
+    lc_ctype: "{{ postgres_db_lc_ctype }}"
     state: present
   loop: "{{ postgres_databases }}"
   no_log: true
+  # Skip encoding enforcement for the known, tracked set of legacy databases
+  # in postgres_legacy_encoding_databases (see defaults/main.yml for why they
+  # can't converge yet) so they don't block the grants tasks below for
+  # databases that are already fine. Anything else that fails here - wrong
+  # password, postgres down, a real config error - still fails the play
+  # loudly instead of being silently swallowed.
+  when: item.name not in postgres_legacy_encoding_databases
 
 - name: Create database users
   become_user: postgres
