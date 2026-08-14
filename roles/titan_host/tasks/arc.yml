@@ -1,0 +1,28 @@
+- name: Set ZFS ARC max cap persistently across reboots
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/zfs.conf
+    content: |
+      # Managed by Ansible (roles/titan_host) - see defaults/main.yml for
+      # why 16GB. Only takes effect the next time the zfs module loads
+      # (i.e. reboot); the task below applies it live as well.
+      options zfs zfs_arc_max={{ (titan_host_zfs_arc_max_gb * 1024 * 1024 * 1024) | int }}
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Read live ZFS ARC max
+  ansible.builtin.command: cat /sys/module/zfs/parameters/zfs_arc_max
+  register: titan_host_live_arc_max
+  changed_when: false
+  check_mode: false
+
+# No Ansible module manages live ZFS kernel-module parameters, only the
+# on-disk modprobe.d config above (which needs a reboot to take effect) -
+# shell is the only way to apply the new cap immediately. changed_when
+# reflects reality: this task only runs (via `when`) when the live value
+# actually differs from target, so a run that executes it did change
+# something.
+- name: Apply ZFS ARC max cap immediately, without waiting for a reboot
+  ansible.builtin.shell: echo {{ (titan_host_zfs_arc_max_gb * 1024 * 1024 * 1024) | int }} > /sys/module/zfs/parameters/zfs_arc_max
+  when: titan_host_live_arc_max.stdout | trim != (titan_host_zfs_arc_max_gb * 1024 * 1024 * 1024) | string
+  changed_when: true

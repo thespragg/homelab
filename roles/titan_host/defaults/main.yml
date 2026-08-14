@@ -1,0 +1,16 @@
+# Ceiling for ZFS's ARC read cache, in GiB. ZFS defaults to targeting ~50%
+# of physical RAM (29.4GB on Titan's 54GB) and doesn't yield it back to
+# guest containers under memory pressure as readily as ordinary page cache
+# does - see the 2026-08 RAM/swap investigation, where this showed up as
+# guests (frankjarvis, immich) swapping despite having free RAM within their
+# own limits while ARC sat pinned at its cap. 16GB is comfortably above the
+# working set of Titan's ZFS-heavy workloads (immich ~100G used, seafile
+# <1G used) so day-to-day read performance shouldn't be affected.
+titan_host_zfs_arc_max_gb: 16
+
+# Safety net, not a backup strategy: Titan has no scheduled vzdump job (dumps
+# found in /var/lib/vz/dump were all ad-hoc manual runs, one of them for a
+# guest that no longer exists), so nothing was ever pruning that directory.
+# This just stops it from silently refilling the root disk again - it does
+# not start taking new backups.
+titan_host_vzdump_retention_days: 14

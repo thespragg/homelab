@@ -1,0 +1,13 @@
+#!/bin/sh
+# Managed by Ansible (roles/titan_host). Safety net for /var/lib/vz/dump:
+# Titan has no scheduled vzdump job, so nothing else prunes files left there
+# by ad-hoc manual backups. This only deletes dump/log files older than the
+# retention window - it never takes a backup itself.
+set -eu
+
+find /var/lib/vz/dump -maxdepth 1 -type f \
+  \( -name 'vzdump-*.vma.zst' -o -name 'vzdump-*.vma.gz' -o -name 'vzdump-*.vma.lzo' \
+     -o -name 'vzdump-*.tar' -o -name 'vzdump-*.tar.gz' -o -name 'vzdump-*.tar.zst' \
+     -o -name 'vzdump-*.log' -o -name 'vzdump-*.notes' \) \
+  -mtime +{{ titan_host_vzdump_retention_days }} \
+  -print -delete

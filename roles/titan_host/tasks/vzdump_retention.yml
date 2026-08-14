@@ -1,0 +1,33 @@
+- name: Deploy vzdump dump-directory prune script
+  ansible.builtin.template:
+    src: vzdump-prune.sh.j2
+    dest: /usr/local/bin/titan-vzdump-prune.sh
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy vzdump prune systemd service
+  ansible.builtin.template:
+    src: titan-vzdump-prune.service.j2
+    dest: /etc/systemd/system/titan-vzdump-prune.service
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Deploy vzdump prune systemd timer
+  ansible.builtin.template:
+    src: titan-vzdump-prune.timer.j2
+    dest: /etc/systemd/system/titan-vzdump-prune.timer
+    owner: root
+    group: root
+    mode: '0644'
+
+# daemon_reload here (rather than a handler) picks up the two template
+# changes above in the same task that (re)starts the timer - same pattern
+# as roles/sanoid, which has no handlers/main.yml either.
+- name: Enable and start vzdump prune timer
+  ansible.builtin.systemd:
+    name: titan-vzdump-prune.timer
+    enabled: true
+    state: started
+    daemon_reload: true

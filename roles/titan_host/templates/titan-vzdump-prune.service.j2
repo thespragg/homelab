@@ -1,0 +1,6 @@
+[Unit]
+Description=Prune old vzdump backup files (managed by Ansible - roles/titan_host)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/titan-vzdump-prune.sh

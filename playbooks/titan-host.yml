@@ -1,0 +1,9 @@
+# Host-level config for Titan itself (ZFS ARC sizing, dump-directory
+# retention) - not tied to any one guest, so it runs standalone rather than
+# in a service playbook's titan preamble. See the 2026-08 RAM/storage
+# investigation for why these two exist.
+- name: Configure Titan host
+  hosts: titan
+  become: true
+  roles:
+    - titan_host

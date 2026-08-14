@@ -1,0 +1,7 @@
+# Host-level config for Titan itself (the Proxmox node), as opposed to any
+# one guest running on it - ZFS ARC sizing and dump-directory hygiene apply
+# to the whole host, not to a specific service, so they don't belong in any
+# single service playbook's titan preamble (contrast immich.yml/seafile.yml,
+# whose titan-side tasks are scoped to that guest's own mountpoint/features).
+- import_tasks: arc.yml
+- import_tasks: vzdump_retention.yml
