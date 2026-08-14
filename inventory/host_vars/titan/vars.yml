@@ -10,6 +10,17 @@ proxmox_seafile_container_id: 128
 immich_zfs_dataset_path: /Media/immich-data
 immich_container_mount_path: /data/immich
 
+# Used by playbooks/immich.yml's titan-side preamble to raise Immich's ZFS
+# quota. This - not raw pool free space - is what was actually capping
+# Immich's growth (88.7GB headroom left under the old 190G quota, set
+# manually outside this repo at dataset-creation time) even after the
+# 2026-08 Plex library cleanup freed the shared Media pool up to 231GB
+# avail. A quota, not a reservation, so raising it doesn't take space away
+# from seafile or any other guest on the pool - it only costs anything once
+# Immich's actual usage grows into it.
+immich_zfs_dataset_name: Media/immich-data
+immich_zfs_dataset_quota_gb: 350
+
 # Used by playbooks/seafile.yml's titan-side preamble to set the mp0 bind
 # mount (root@pam-only, so it's pct-managed - see seafile.tf).
 # seafile_container_mount_path must match roles/seafile's

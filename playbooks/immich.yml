@@ -42,6 +42,16 @@
       command: "pct reboot {{ proxmox_immich_container_id }}"
       when: immich_features is changed or immich_mp0 is changed
 
+    # See the comment on immich_zfs_dataset_quota_gb (host_vars/titan) for
+    # why this exists and why it's safe to raise. No restart needed - ZFS
+    # quotas apply live.
+    - name: Set quota on the Immich ZFS dataset
+      community.general.zfs:
+        name: "{{ immich_zfs_dataset_name }}"
+        state: present
+        extra_zfs_properties:
+          quota: "{{ immich_zfs_dataset_quota_gb }}G"
+
   roles:
     - sanoid
 
