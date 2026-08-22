@@ -5,6 +5,11 @@ terraform {
       version = "~> 0.78"
     }
   }
+
+  # No backend block: state is local-only (terraform.tfstate in this dir).
+  # It has already been silently rebuilt from a partial state once. Back it
+  # up before any manual `state rm`/`mv`/`import`, and treat a remote
+  # backend as overdue rather than optional.
 }
 
 provider "proxmox" {

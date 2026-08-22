@@ -72,7 +72,7 @@ Service restarts happen via handlers, not inline tasks, so a config change and r
 ### escape-hatches
 - `local-exec`/`remote-exec` provisioners are banned; configuration management is Ansible's job. Exception requires a comment naming why and a linked issue.
 - `lifecycle { ignore_changes }` requires a comment explaining what external process owns the attribute.
-- `-target` applies and manual state surgery (`state rm`/`mv`) must be recorded in the stack's `CHANGELOG.md`.
+- No changelog requirement for `-target` applies or manual state surgery (`state rm`/`mv`). A narrative log is a bad guardrail — a fresh agent has to trust the author's judgment of what mattered, and it can enforce a bad decision just by looking like a considered one. If a manual state operation reveals a standing risk (e.g. no remote backend), encode it at the point of danger instead: a `lifecycle` block, an inline comment on the resource/stack it actually concerns, or fixing the risk outright — not a log entry.
 
 ### module-interfaces
 - Every variable and output has a `description`. Variables have explicit `type`. Booleans default to the safe/off value.

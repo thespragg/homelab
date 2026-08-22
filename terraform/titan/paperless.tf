@@ -44,8 +44,9 @@ resource "proxmox_virtual_environment_container" "paperless" {
   }
 
   # Primary LAN (vmbr0, 10.0.40.0/24) - the existing 10.10.0.0/24 internal
-  # network (postgres/grafana/caddy/osrs-clan-bot/immich's LXC) is legacy
-  # and currently unreachable; new services go on 10.0.40.0/24 instead.
+  # network (postgres/grafana/osrs-clan-bot/immich's LXC) is legacy and
+  # currently unreachable; new services go on 10.0.40.0/24 instead. Caddy is
+  # already on vmbr0 (10.0.40.4), not part of that legacy group.
   network_interface {
     name   = "eth0"
     bridge = "vmbr0"
