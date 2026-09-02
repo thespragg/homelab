@@ -6,7 +6,7 @@ goaly_allowed_hosts: []
 
 # Local checkout of the Goaly repo; the release tarball is built there at
 # deploy time with scripts/build-release.sh (needs Node 22 + pnpm locally).
-goaly_repo_dir: "{{ playbook_dir }}/../../Goaly"
+goaly_repo_dir: "{{ playbook_dir }}/../../goaly"
 
 goaly_node_major: 22
 

@@ -210,7 +210,7 @@ pi   # log into a model provider; Ctrl+C once done
 
 ## Goaly
 
-`goaly` is a personal time-and-earnings tracker (Node/Express, from the `../Goaly` repo)
+`goaly` is a personal time-and-earnings tracker (Node/Express, from the `../goaly` repo)
 in its own LXC on Titan (10.0.40.11, 1 core/1GB/8GB). It uses the shared Postgres LXC —
 the `goaly` database/user are declared in `inventory/host_vars/postgres/vars.yml`, and the
 same `vault_goaly_db_password` lives in both the postgres and goaly vaults. Provision it
@@ -222,7 +222,7 @@ ansible-playbook playbooks/goaly.yml
 ```
 
 The playbook builds the release tarball locally from the checkout at `goaly_repo_dir`
-(default `../Goaly` next to this repo; needs Node 22 + pnpm on your machine) via Goaly's
+(default `../goaly` next to this repo; needs Node 22 + pnpm on your machine) via Goaly's
 `scripts/build-release.sh`, ships it to `/opt/goaly/releases/`, flips the `current`
 symlink, and restarts the systemd unit — re-running it deploys the latest local commit.
 Rollback is repointing the symlink at an older release and `systemctl restart goaly`.
