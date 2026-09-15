@@ -9,3 +9,4 @@
 - import_playbook: immich.yml
 - import_playbook: ci.yml
 - import_playbook: seafile.yml
+- import_playbook: ai.yml

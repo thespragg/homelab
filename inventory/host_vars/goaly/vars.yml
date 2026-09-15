@@ -1,4 +1,6 @@
 # Caddy (10.0.40.4) fronts goaly at goaly.internal.thespragg.dev; the app has
-# no auth, so nothing else gets direct access to the port.
+# no auth, so nothing else gets direct access to the port - devbox is the
+# one deliberate exception, for local dev work against the real instance.
 goaly_allowed_hosts:
   - 10.0.40.4
+  - 10.0.40.10 # devbox

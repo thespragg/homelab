@@ -14,3 +14,21 @@ deploy_ci_ip: 10.0.40.12
 # they're the app's own two swap-slot ports and must be set per host in
 # host_vars before deploy_target_enabled is flipped on. See the assert at
 # the top of tasks/deploy-user.yml for the failure mode if they're missing.
+
+# Public half of devbox's dedicated fleet-access SSH keypair (roles/devbox,
+# generated at /root/.ssh/id_ed25519_fleet - separate from devbox's GitHub
+# key so a compromise of one doesn't hand over the other). Defaults to "" -
+# devbox has to run at least once and generate that keypair before its
+# public half exists to put here, same bootstrap-order dependency as
+# deploy_ci_public_key above. Set this in inventory/group_vars/all/vars.yaml
+# (not a per-host var) since it's meant to unlock every host, not one app box.
+devbox_ssh_public_key: ""
+
+# devbox's own address (inventory/hosts.yml, development group) - the only
+# source root logins using devbox_ssh_public_key are accepted from (enforced
+# via authorized_keys' from= restriction, not an sshd Match block, since this
+# key shares the `root` account with every personal key in
+# ssh_authorized_keys and must not narrow those). Devbox runs arbitrary,
+# untrusted build tooling as root, so this key is scoped to be useless if
+# ever exfiltrated from anywhere but devbox itself.
+devbox_ip: 10.0.40.10

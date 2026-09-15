@@ -2,6 +2,17 @@ proxmox_paperless_container_id: 123
 proxmox_goaly_container_id: 125
 proxmox_immich_container_id: 127
 proxmox_seafile_container_id: 128
+proxmox_gitolite_container_id: 129
+proxmox_ai_container_id: 130
+
+# devbox: terraform/titan talks to this API directly (main.tf's endpoint).
+# caddy: fronts it for browser access as the "titan" proxy
+# (host_vars/caddy/vars.yml) - both broke the same way when common.yml's
+# default-deny ufw policy landed on titan with nothing else allowing this
+# port back in. See roles/titan_host/tasks/firewall.yml.
+titan_host_proxmox_api_allowed_hosts:
+  - 10.0.40.10 # devbox
+  - 10.0.40.4 # caddy
 
 # Used by playbooks/immich.yml's titan-side preamble to set the mp0 bind
 # mount (root@pam-only, so it's pct-managed like keyctl - see immich.tf).
@@ -29,6 +40,24 @@ immich_zfs_dataset_quota_gb: 350
 seafile_zfs_dataset_path: /Media/seafile-data
 seafile_container_mount_path: /data/seafile
 
+# Used by playbooks/ai.yml's titan-side preamble to set the mp0 bind mount
+# (root@pam-only, so it's pct-managed - see ai.tf). ai_container_mount_path
+# must match roles/ai's ai_workspace_location default (both describe the same
+# mountpoint from opposite sides of the bind) - it's also the harness
+# container's working_dir, since DSH uses its invoking directory as the
+# workspace root.
+ai_zfs_dataset_path: /Media/code
+ai_container_mount_path: /code
+
+# Used by playbooks/ai.yml's titan-side preamble to set the code dataset's
+# ZFS quota. A quota, not a reservation, so it doesn't take space away from
+# immich/seafile on the shared Media pool - it only costs anything once the
+# workspace actually grows into it (same reasoning as immich above).
+# Deliberately the only local safety net: /code gets sanoid snapshots but no
+# restic job - its contents live on GitHub by design.
+ai_zfs_dataset_name: Media/code
+ai_zfs_dataset_quota_gb: 100
+
 # Used by playbooks/devbox.yml's titan-side preamble to clear the zvol's
 # default refreservation (see the 2026-08 RAM/storage investigation) - vm_id
 # 124 per terraform/titan/devbox.tf.
@@ -41,6 +70,11 @@ sanoid_datasets:
     weekly: 8
     monthly: 12
   - name: Media/seafile-data
+    hourly: 24
+    daily: 14
+    weekly: 8
+    monthly: 12
+  - name: Media/code
     hourly: 24
     daily: 14
     weekly: 8

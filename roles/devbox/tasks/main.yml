@@ -155,6 +155,71 @@
       Add this key at https://github.com/settings/keys (New SSH key) so devbox can clone over
       SSH: {{ devbox_ssh_pubkey.content | b64decode | trim }}
 
+# Separate keypair from the GitHub one above - this one authenticates as
+# root against every other host in the fleet (see devbox_ssh_public_key in
+# roles/common), so keeping it distinct means a leaked GitHub key can't be
+# used for that, and vice versa.
+- name: Generate devbox's fleet-access SSH keypair
+  community.crypto.openssh_keypair:
+    path: /root/.ssh/id_ed25519_fleet
+    type: ed25519
+    comment: "root@devbox (fleet access)"
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Read devbox's fleet-access public SSH key
+  slurp:
+    src: /root/.ssh/id_ed25519_fleet.pub
+  register: devbox_fleet_ssh_pubkey
+
+- name: Display devbox's fleet-access public SSH key
+  debug:
+    msg: >-
+      Set devbox_ssh_public_key in inventory/group_vars/all/vars.yaml to this, then re-run the
+      common role against every host so devbox can SSH to them:
+      {{ devbox_fleet_ssh_pubkey.content | b64decode | trim }}
+
+# A third, separate keypair - distinct from both the GitHub key (clones
+# public upstreams) and the fleet key (root on every other host) above.
+# This one is Claude Code's own git identity: registered as an admin key in
+# gitolite (roles/gitolite) rather than granting any OS-level access
+# anywhere, so a leaked copy is scoped to "can push/administer gitolite",
+# nothing more. The private half never leaves this file - only the public
+# half gets printed, same as the two keys above.
+- name: Generate the harness's gitolite SSH keypair
+  community.crypto.openssh_keypair:
+    path: /root/.ssh/id_ed25519_gitolite
+    type: ed25519
+    comment: "claude-code@devbox (gitolite)"
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Read the harness's gitolite public SSH key
+  slurp:
+    src: /root/.ssh/id_ed25519_gitolite.pub
+  register: devbox_gitolite_ssh_pubkey
+
+- name: Display the harness's gitolite public SSH key
+  debug:
+    msg: >-
+      Set gitolite_harness_admin_pubkey in inventory/host_vars/gitolite/vars.yml to this, then
+      run playbooks/gitolite.yml to register it as a gitolite admin. The private half stays at
+      /root/.ssh/id_ed25519_gitolite - point Claude Code / the harness at that for gitolite
+      access, it's never printed:
+      {{ devbox_gitolite_ssh_pubkey.content | b64decode | trim }}
+
+# Makes plain `ssh <target>` pick up the fleet keypair instead of falling
+# back to id_ed25519 (the GitHub-only key) or a bare password prompt.
+- name: Point ssh at the fleet keypair for other homelab hosts
+  template:
+    src: ssh_config.j2
+    dest: /root/.ssh/config
+    owner: root
+    group: root
+    mode: '0600'
+
 - name: Install OpenJDK 17 (required by Android SDK tooling)
   apt:
     name: openjdk-17-jdk

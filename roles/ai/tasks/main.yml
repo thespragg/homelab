@@ -1,0 +1,117 @@
+- name: Install docker dependencies
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present
+    update_cache: yes
+
+- name: Create docker apt keyrings directory
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
+- name: Download docker apt key
+  get_url:
+    url: https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: '0644'
+
+- name: Add docker apt repository
+  deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/{{ ansible_distribution | lower }}
+    suites: "{{ ansible_distribution_release }}"
+    components: stable
+    signed_by: /etc/apt/keyrings/docker.asc
+    state: present
+    enabled: yes
+
+- name: Install docker
+  apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+    update_cache: yes
+
+- name: Ensure docker is started and enabled
+  systemd:
+    name: docker
+    state: started
+    enabled: yes
+
+- name: Create ai directory
+  file:
+    path: "{{ ai_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Place Dockerfile (DSH base + .NET SDK overlay)
+  template:
+    src: Dockerfile.j2
+    dest: "{{ ai_dir }}/Dockerfile"
+    mode: '0644'
+
+- name: Place docker compose file
+  template:
+    src: docker-compose.yml.j2
+    dest: "{{ ai_dir }}/docker-compose.yml"
+    mode: '0644'
+  no_log: true
+
+- name: Allow ai through firewall
+  # ufw governs the host's own INPUT chain only - it does NOT restrict a
+  # docker-published port on its own, see the DOCKER-USER task below and the
+  # matching comment in roles/seafile/tasks/main.yml. Kept for
+  # defense-in-depth / host-originated traffic.
+  ufw:
+    rule: allow
+    port: "{{ ai_port }}"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ ai_allowed_hosts }}"
+
+- name: Restrict ai's published port to allowed hosts in DOCKER-USER
+  # DOCKER-USER is the chain Docker guarantees runs before its own
+  # per-container ACCEPT rules - the only place a rule can actually restrict
+  # a docker-published port. Same pattern as roles/seafile +
+  # roles/immich, including templating into ufw's after.rules to avoid a
+  # second, conflicting persistence mechanism (iptables-persistent Conflicts:
+  # ufw).
+  blockinfile:
+    path: /etc/ufw/after.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - ai DOCKER-USER"
+    insertbefore: "^COMMIT"
+    block: |
+      {% for host in ai_allowed_hosts %}
+      -A DOCKER-USER -p tcp -s {{ host }} --dport {{ ai_port }} -j ACCEPT
+      {% endfor %}
+      -A DOCKER-USER -p tcp --dport {{ ai_port }} -j DROP
+  notify: Reload ufw
+
+- name: Start ai stack
+  # shell required: no community.docker collection dependency declared in
+  # this repo yet; detect real changes from docker compose's own
+  # per-container status output instead (it logs to stderr, not stdout).
+  # --build (not plain `up -d`, unlike every other role): the service runs a
+  # locally-built image (DSH base + .NET overlay,
+  # roles/ai/templates/Dockerfile.j2) and compose never rebuilds on its own -
+  # without --build a Dockerfile/digest change would render but never take
+  # effect. BuildKit makes cached no-op rebuilds cheap, and compose still
+  # only recreates the container when the built image id actually changes,
+  # so a second run still converges to zero changes.
+  shell: "docker compose -f {{ ai_dir }}/docker-compose.yml up -d --build"
+  args:
+    chdir: "{{ ai_dir }}"
+  register: ai_compose_up
+  changed_when: >-
+    'Started' in ai_compose_up.stderr or
+    'Created' in ai_compose_up.stderr or
+    'Recreated' in ai_compose_up.stderr

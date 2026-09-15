@@ -1,0 +1,178 @@
+# gitolite gives every registered SSH key its own scoped git identity -
+# branch/repo access per key, no database, no web server, no admin API
+# token to broker - which is why it won this repo's git-remote decision
+# over a full platform (Gitea/GitLab): the only confirmed MVP requirements
+# were branching, merging, multi-device sync and scoped programmatic user
+# creation, and gitolite is exactly that and nothing more. Installed from
+# the upstream source at a pinned tag rather than Debian's gitolite3
+# package so the hosting user's home layout and setup flow are exactly
+# what gitolite's own docs describe, not whatever that package's postinst
+# happens to do.
+
+# common's own locale task (roles/common) only generates en_US.UTF-8, but
+# an SSH client's default ssh_config typically forwards its own LANG/LC_*
+# env vars (Debian ships `SendEnv LANG LC_*`) and sshd here accepts them -
+# devbox (and presumably your laptop/workstation) run en_GB.UTF-8, which was
+# never generated, so every git/ssh command printed a wall of Perl "Setting
+# locale failed" warnings. Generating the locale actually being sent is
+# simpler and more future-proof than trying to stop every client that might
+# ever connect here from sending it.
+- name: Generate en_GB.UTF-8 locale
+  locale_gen:
+    name: en_GB.UTF-8
+    state: present
+
+- name: Install git and gitolite's runtime dependencies
+  apt:
+    name:
+      - git
+      - perl
+    state: present
+    update_cache: yes
+
+- name: Create gitolite hosting group
+  group:
+    name: "{{ gitolite_user }}"
+    state: present
+
+# A real login shell, not git-shell - gitolite enforces access control via a
+# forced `command=` on every key it registers in this user's
+# authorized_keys (rewritten entirely by gitolite itself), which SSH always
+# honours over the account's configured shell. There's never a registered
+# key without a forced command, so the shell itself isn't a meaningful
+# access-control layer here.
+- name: Create gitolite hosting user
+  user:
+    name: "{{ gitolite_user }}"
+    group: "{{ gitolite_user }}"
+    home: "{{ gitolite_home }}"
+    shell: /bin/bash
+    create_home: yes
+    state: present
+
+- name: Clone gitolite source ({{ gitolite_version }})
+  git:
+    repo: https://github.com/sitaramc/gitolite.git
+    dest: "{{ gitolite_src_dir }}"
+    version: "{{ gitolite_version }}"
+  become_user: "{{ gitolite_user }}"
+
+- name: Symlink gitolite executables onto PATH
+  command: "{{ gitolite_src_dir }}/install -ln {{ gitolite_bin_dir }}"
+  args:
+    creates: "{{ gitolite_bin_dir }}/gitolite"
+
+# gitolite setup needs at least one admin pubkey to bootstrap the special
+# gitolite-admin repo. See gitolite_harness_admin_pubkey's comment in
+# defaults/main.yml for how it gets here - devbox has to run first.
+- name: Confirm the harness admin key is available before bootstrapping
+  assert:
+    that: gitolite_harness_admin_pubkey != ""
+    fail_msg: >-
+      gitolite_harness_admin_pubkey is unset - run roles/devbox first to
+      generate the harness's gitolite keypair, copy its printed public half
+      into host_vars/gitolite/vars.yml, then re-run this role.
+
+- name: Check whether gitolite has already been bootstrapped
+  stat:
+    path: "{{ gitolite_home }}/repositories/gitolite-admin.git"
+  register: gitolite_admin_repo
+
+- name: Stage the bootstrap admin public key
+  copy:
+    content: "{{ gitolite_harness_admin_pubkey }}\n"
+    dest: "{{ gitolite_home }}/{{ gitolite_harness_admin_key_name }}.pub"
+    owner: "{{ gitolite_user }}"
+    group: "{{ gitolite_user }}"
+    mode: '0644'
+  when: not gitolite_admin_repo.stat.exists
+
+- name: Run gitolite setup
+  # One-shot bootstrap: once gitolite-admin.git exists, further config
+  # changes go through the normal clone/edit/push-to-gitolite-admin flow
+  # below (and from any admin's own machine after this), not by re-running
+  # setup - both the `when` above/below and `creates` here key off the same
+  # gitolite-admin.git check, so a converged host reports no changes at all
+  # from this bootstrap sequence, not just from the setup command itself.
+  command: "{{ gitolite_bin_dir }}/gitolite setup -pk {{ gitolite_home }}/{{ gitolite_harness_admin_key_name }}.pub"
+  become_user: "{{ gitolite_user }}"
+  args:
+    creates: "{{ gitolite_home }}/repositories/gitolite-admin.git"
+  when: not gitolite_admin_repo.stat.exists
+
+- name: Remove the staged bootstrap key file
+  file:
+    path: "{{ gitolite_home }}/{{ gitolite_harness_admin_key_name }}.pub"
+    state: absent
+  when: not gitolite_admin_repo.stat.exists
+
+- name: Compute the full set of bootstrap admin users
+  set_fact:
+    gitolite_admin_users: "{{ gitolite_initial_users + [{'name': gitolite_harness_admin_key_name, 'key': gitolite_harness_admin_pubkey}] }}"
+
+# From here on this clones/edits/pushes gitolite-admin over real SSH, from
+# the controller (devbox) as the harness admin - exactly the workflow any
+# gitolite admin would use by hand, not a shortcut. `gitolite setup -pk`
+# above already made the harness-admin key a fully working admin identity
+# (that's the whole point of -pk), so it can push immediately.
+#
+# A "local" push done directly on the gitolite host itself (bypassing SSH
+# because it's more convenient from Ansible's side) looks tempting but
+# doesn't work: gitolite's hooks assume every push arrives through
+# gitolite-shell, which sets GL_USER/GL_REPO/GL_LIBDIR/etc. before handing
+# off to git - none of which exist for a push that never went through
+# gitolite-shell in the first place. Confirmed the hard way (missing
+# GL_LIBDIR, then "invalid repo ''" from missing GL_REPO) before landing
+# here instead.
+- name: Clone gitolite-admin for config bootstrap
+  git:
+    repo: "git@{{ ansible_host }}:gitolite-admin"
+    dest: "{{ gitolite_admin_bootstrap_dir }}"
+    accept_hostkey: true
+  delegate_to: localhost
+  become: false
+
+- name: Add each bootstrap admin's public key to keydir
+  copy:
+    content: "{{ item.key }}\n"
+    dest: "{{ gitolite_admin_bootstrap_dir }}/keydir/{{ item.name }}.pub"
+    mode: '0644'
+  loop: "{{ gitolite_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  delegate_to: localhost
+  become: false
+
+- name: Template gitolite.conf
+  template:
+    src: gitolite.conf.j2
+    dest: "{{ gitolite_admin_bootstrap_dir }}/conf/gitolite.conf"
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+
+- name: Check for pending gitolite-admin config changes
+  command: git status --porcelain
+  args:
+    chdir: "{{ gitolite_admin_bootstrap_dir }}"
+  register: gitolite_admin_status
+  changed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: Commit and push gitolite-admin config
+  # The push (not the working-copy edit) is what actually applies this -
+  # gitolite recompiles keydir/gitolite.conf into ~git/.ssh/authorized_keys
+  # via a hook on the receiving end, same as a push from any other admin's
+  # own gitolite-admin clone would trigger.
+  shell: |
+    set -euo pipefail
+    git add -A
+    git -c user.name="ansible" -c user.email="ansible@devbox" commit -m "Bootstrap admin users via Ansible"
+    git push origin HEAD
+  args:
+    chdir: "{{ gitolite_admin_bootstrap_dir }}"
+    executable: /bin/bash
+  when: gitolite_admin_status.stdout | length > 0
+  delegate_to: localhost
+  become: false

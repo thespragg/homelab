@@ -13,6 +13,17 @@
     state: present
   loop: "{{ ssh_authorized_keys }}"
 
+- name: Add devbox's fleet-access SSH key, restricted to devbox's own address
+  authorized_key:
+    user: root
+    key: "{{ devbox_ssh_public_key }}"
+    key_options: 'from="{{ devbox_ip }}"'
+    state: present
+  # devbox_ssh_public_key defaults to "" until devbox has generated its
+  # keypair (roles/devbox) - same bootstrap-order dependency as
+  # deploy_ci_public_key above.
+  when: devbox_ssh_public_key != ""
+
 - name: Update apt cache
   apt:
     update_cache: yes

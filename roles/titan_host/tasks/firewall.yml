@@ -1,0 +1,17 @@
+# roles/common (playbooks/common.yml targets `hosts: all`, which includes
+# titan itself, not just its guest LXCs) sets ufw's default-deny policy and
+# allows nothing but OpenSSH - fine for the guests, which each declare their
+# own extra allow rules, but titan itself never declared any, so its
+# Proxmox API (8006) went from unfiltered to SSH-only the next time
+# common.yml ran against it. That's what broke `terraform plan`/`apply`
+# (talks to https://10.0.40.200:8006 directly, see terraform/titan/main.tf)
+# and, less obviously, Caddy's own "titan" proxy
+# (host_vars/caddy/vars.yml) - both need this rule, not just Terraform's
+# caller.
+- name: Allow the Proxmox API through the firewall
+  ansible.builtin.ufw:
+    rule: allow
+    port: "8006"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ titan_host_proxmox_api_allowed_hosts }}"

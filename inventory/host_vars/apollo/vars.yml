@@ -136,6 +136,12 @@ opnsense_network_rules:
     source: 10.0.40.4
     destination: 10.0.0.0/8
     protocol: TCP
+  - description: Allow devbox to internal networks
+    action: pass
+    interface: opt4
+    source: 10.0.40.10
+    destination: 10.0.0.0/8
+    protocol: any
   - description: Isolate homelab from internal networks
     action: block
     interface: opt4

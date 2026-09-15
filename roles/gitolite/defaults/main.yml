@@ -1,0 +1,35 @@
+# Pinned tag (github.com/sitaramc/gitolite), not a moving branch - same
+# "pin, don't track latest" convention as tailscale_version/restic_version.
+# Must be a v3.x tag: the v1.x/v2.x lineage is gitolite's old pre-rewrite
+# codebase (gl-easy-install, gl-setup, no top-level `install` script) and
+# isn't compatible with this role's `install -ln` + `gitolite setup -pk`
+# flow at all - confirmed the hard way against v1.4.1 before landing here.
+gitolite_version: "v3.6.15"
+
+# Dedicated hosting user, separate from every other account on this host -
+# gitolite manages this user's own ~/.ssh/authorized_keys entirely itself
+# (one forced-command entry per registered key), so it never touches or is
+# touched by root's own authorized_keys / the fleet-access key.
+gitolite_user: git
+gitolite_home: "/home/{{ gitolite_user }}"
+gitolite_src_dir: "{{ gitolite_home }}/gitolite-src"
+gitolite_bin_dir: /usr/local/bin
+# Lives on the controller (devbox), not on the gitolite host itself - see
+# the comment on the "Clone gitolite-admin for config bootstrap" task for
+# why this has to be a real SSH clone/push rather than something done
+# directly on the host.
+gitolite_admin_bootstrap_dir: "/root/.cache/gitolite-admin-bootstrap/{{ inventory_hostname }}"
+
+# {name, key} pairs seeded into gitolite's keydir as admins at bootstrap -
+# set in host_vars/gitolite/vars.yml.
+gitolite_initial_users: []
+
+# The freshly generated keypair roles/devbox creates specifically so Claude
+# Code (running as root on devbox) has its own gitolite identity, distinct
+# from both devbox's GitHub key and its fleet-access key - see that role's
+# comment. Defaults to "" until devbox has generated it and its public half
+# has been copied into host_vars/gitolite/vars.yml (same
+# bootstrap-order-dependency shape as devbox_ssh_public_key in
+# roles/common/defaults/main.yml).
+gitolite_harness_admin_key_name: harness-admin
+gitolite_harness_admin_pubkey: ""

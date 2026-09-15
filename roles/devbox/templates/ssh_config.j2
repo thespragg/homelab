@@ -1,0 +1,25 @@
+# {{ ansible_managed }}
+# Lets a plain `ssh <ip>` from devbox reach any other homelab host using the
+# dedicated fleet keypair (roles/common's devbox_ssh_public_key), instead of
+# falling back to id_ed25519 (GitHub-only) or a password prompt.
+
+# gitolite (10.0.40.15) authenticates with its own dedicated identity,
+# registered as an admin key inside gitolite itself - never the fleet key
+# below. Scoped with Match (host + user), not a Host block: a plain `Host
+# 10.0.40.15` block would win on IdentityFile/IdentitiesOnly for *every*
+# connection to that IP regardless of user, including root's own ansible
+# management connection (which still needs the fleet key below) - that
+# broke ansible's very first connection to the box. Matching on user git
+# keeps this scoped to actual gitolite access (git@10.0.40.15) only.
+Match host 10.0.40.15 user git
+    IdentityFile /root/.ssh/id_ed25519_gitolite
+    IdentitiesOnly yes
+
+Host 10.0.*
+    User root
+    IdentityFile /root/.ssh/id_ed25519_fleet
+    IdentitiesOnly yes
+    # Hosts get rebuilt/re-imaged occasionally - accept-new avoids a stale
+    # host-key prompt blocking an interactive session while still refusing a
+    # key that actively changed underneath an existing known_hosts entry.
+    StrictHostKeyChecking accept-new

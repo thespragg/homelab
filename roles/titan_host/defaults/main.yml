@@ -14,3 +14,8 @@ titan_host_zfs_arc_max_gb: 16
 # This just stops it from silently refilling the root disk again - it does
 # not start taking new backups.
 titan_host_vzdump_retention_days: 14
+
+# No default here on purpose - see firewall.yml for why this is needed at
+# all. Set per-host in host_vars/titan/vars.yml (not group_vars, since this
+# is Titan's own API port, not something every host has an opinion on).
+titan_host_proxmox_api_allowed_hosts: []

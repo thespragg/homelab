@@ -10,8 +10,15 @@ resource "proxmox_virtual_environment_container" "ci" {
     nesting = true
   }
 
+  # initialization.user_account: the provider's Read doesn't return
+  # cloud-init SSH keys for a container it didn't itself create - re-declaring
+  # it here after `terraform import` reads back as a ForceNew diff every plan
+  # (same class of issue as seafile.tf/paperless.tf/goaly.tf/immich.tf,
+  # which all guard this the same way; this resource was missing it, which
+  # is what actually surfaced when var.ssh_public_keys gained a third key -
+  # user_account.keys turned out to be a forces-replacement attribute here).
   lifecycle {
-    ignore_changes = [features]
+    ignore_changes = [features, initialization[0].user_account]
   }
 
   operating_system {

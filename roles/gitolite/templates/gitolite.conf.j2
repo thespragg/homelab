@@ -1,0 +1,32 @@
+# {{ ansible_managed }}
+# Bootstrapped once by roles/gitolite (Ansible commits and pushes this file
+# to gitolite-admin.git, which is what actually applies it - see the
+# "Commit and push gitolite-admin config" task). From here on, further
+# changes are ordinary gitolite-admin work: clone it, edit keydir/ and this
+# file, commit, push - the same flow any gitolite admin uses, no need to
+# come back through Ansible for it.
+
+@admins = {% for u in gitolite_admin_users %}{{ u.name }} {% endfor %}
+
+
+repo gitolite-admin
+    RW+     =   @admins
+
+# Placeholder scratch repo so the instance is exercisable immediately after
+# bootstrap.
+repo testing
+    RW+     =   @admins
+
+# Ephemeral working repos: pushing to any not-yet-existing
+# work/<name>/<anything> auto-creates it (gitolite's wildcard-repo
+# mechanism, on by default - no create-repo step needed, matches the
+# "orchestrator/agent creates its own working repo" workflow). CREATOR is
+# whichever registered identity did the push, and becomes RW+ owner of it
+# automatically; @admins also gets RW+ on every one of them, since right
+# now every registered identity is still just Alistair across his own
+# devices/harness, not yet independent principals that should be siloed
+# from each other's working repos.
+repo work/CREATOR/[0-9A-Za-z._-]+
+    C       =   @admins
+    RW+     =   CREATOR
+    RW+     =   @admins

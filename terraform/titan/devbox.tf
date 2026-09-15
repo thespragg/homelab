@@ -58,14 +58,8 @@ resource "proxmox_virtual_environment_vm" "devbox" {
     type  = "host"
   }
 
-  # Was 14336 (14GB) - live usage from inside the guest (`free -h` via `ssh
-  # dev`) showed only ~1.1GB actually used, no swap even configured, load
-  # average ~0. 8192 (8GB) keeps generous headroom over that for real dev
-  # workloads (builds, local docker, editors) while giving the other ~6GB
-  # back to the pool - see the 2026-08 RAM/storage investigation. QEMU can't
-  # hot-shrink memory, so this needs the VM rebooted to actually take effect.
   memory {
-    dedicated = 8192
+    dedicated = 14336
   }
 
   scsi_hardware = "virtio-scsi-pci"

@@ -1,0 +1,44 @@
+services:
+  harness:
+    # Built on this host from Dockerfile.j2 (DSH digest-pin + .NET overlay).
+    # Tag is constant on purpose: `docker compose up -d --build` (see
+    # roles/ai/tasks/main.yml) recreates the container whenever the rebuilt
+    # image's id differs from the running one, so a base-digest bump needs no
+    # tag churn here.
+    image: ai-deepseek-harness:local
+    build:
+      context: {{ ai_dir }}
+      dockerfile: Dockerfile
+    container_name: ai_harness
+    restart: always
+    # DSH uses its invoking directory as the workspace root - this is the
+    # same path as the mp0 bind target (ai_container_mount_path in
+    # host_vars/titan/vars.yml) on purpose.
+    working_dir: {{ ai_workspace_location }}
+    ports:
+      - "{{ ai_bind_address }}:{{ ai_port }}:{{ ai_port }}"
+    volumes:
+      - "{{ ai_workspace_location }}:{{ ai_workspace_location }}"
+      # DSH sessions/config (upstream's recommended dsh-data volume). Lives
+      # in /var/lib/docker on the container rootfs, deliberately not under
+      # /code - sessions are disposable working state, /code is the durable
+      # artifact.
+      - dsh-data:/root/.dsh
+    environment:
+      PROXY_PORT: "{{ ai_port }}"
+      # Both set => the proxy's HTTP Basic Auth (covers HTTP and WebSocket).
+      # Leave either unset and the UI would be wide open behind only the
+      # caddy-only firewall rules - hence the vault requirement.
+      PROXY_USERNAME: "{{ ai_proxy_username }}"
+      PROXY_PASSWORD: "{{ ai_proxy_password }}"
+    healthcheck:
+      # node is guaranteed present (the image is a Node runtime). A 401
+      # without credentials still proves the proxy is up and serving.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:{{ ai_port }}/', {redirect: 'manual'}).then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  dsh-data:

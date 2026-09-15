@@ -5,3 +5,4 @@
 # whose titan-side tasks are scoped to that guest's own mountpoint/features).
 - import_tasks: arc.yml
 - import_tasks: vzdump_retention.yml
+- import_tasks: firewall.yml

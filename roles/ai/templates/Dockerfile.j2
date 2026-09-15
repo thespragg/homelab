@@ -1,0 +1,17 @@
+# .NET {{ ai_dotnet_version }} SDK layered onto the pinned DeepSeek Harness
+# {{ ai_dsh_variant }} image (both FROMs digest-pinned - see
+# roles/ai/defaults/main.yml for the update procedure). Multi-stage copy
+# rather than dotnet-install.sh: no install script is fetched at build time,
+# and the SDK image guarantees a dependency-matched runtime layout. The final
+# RUN is a build-time assertion: if the harness base ever switched to musl
+# (dotnet requires glibc), this fails the compose build instead of dying at
+# container start.
+FROM mcr.microsoft.com/dotnet/sdk:{{ ai_dotnet_version }}@{{ ai_dotnet_sdk_digest }} AS dotnet
+
+FROM smanx/deepseek-harness:{{ ai_dsh_variant }}@{{ ai_dsh_digest }}
+
+COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet
+ENV DOTNET_ROOT=/usr/share/dotnet \
+    PATH="/usr/share/dotnet:${PATH}"
+
+RUN dotnet --list-sdks

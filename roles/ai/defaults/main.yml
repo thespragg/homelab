@@ -1,0 +1,31 @@
+ai_dir: /opt/ai
+
+# Pinned by digest, not tag: devtools-latest is a rebuild-on-every-push moving
+# tag - see iac-conventions on version pinning. To update: pull the new image,
+# take its digest (docker image inspect --format '{{index .RepoDigests 0}}'),
+# bump here, re-run playbooks/ai.yml - compose rebuilds the .NET overlay onto
+# the new base and recreates the container.
+ai_dsh_variant: devtools-latest
+# devtools-latest as of 2026-09-15 (git, curl, jq, pnpm, uv, vim, tmux,
+# python3, build-essential) - re-verify before bumping.
+ai_dsh_digest: sha256:d95af94094c88a1df01b89d3be35a863e2435e9d35e58ad8ac225ca9c73efb5f
+
+# .NET 10 SDK layered on top (see roles/ai/templates/Dockerfile.j2), copied
+# out of Microsoft's official SDK image rather than installed via
+# dotnet-install.sh/apt so both halves of the build are digest-pinned and no
+# install script is fetched at build time. Same update procedure as above.
+ai_dotnet_version: "10.0"
+# mcr.microsoft.com/dotnet/sdk:10.0 manifest index as of 2026-09-15.
+ai_dotnet_sdk_digest: sha256:2fa828c68761b1b8c23d7662dc134421b9d3b59fe1425fdbc80804e390cdb24d
+
+ai_bind_address: 0.0.0.0
+ai_port: 3080
+ai_allowed_hosts: []
+
+# Same mountpoint as ai_container_mount_path (host_vars/titan/vars.yml) seen
+# from the container side of the bind, and the compose working_dir: DSH uses
+# its invoking directory as the workspace root.
+ai_workspace_location: /code
+
+ai_proxy_username: "{{ vault_ai_proxy_username }}"
+ai_proxy_password: "{{ vault_ai_proxy_password }}"

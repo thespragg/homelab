@@ -35,7 +35,7 @@ caddy_proxies:
   - name: goaly
     backend: "10.0.40.11:3001"
   - name: ai
-    backend: "10.0.40.10:4200"
+    backend: "10.0.40.16:3080"
   - name: files
     backend: "10.0.40.14:8082"
 

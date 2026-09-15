@@ -173,7 +173,9 @@ sshfs devbox:/root ~/devbox -o volname=devbox,reconnect,ServerAliveInterval=15,S
 ## Skylight
 
 `skylight` is a local-LAN web UI for the [pi.dev](https://pi.dev) coding agent (from the
-`skylight` repo), served at `https://ai.internal.thespragg.dev`. It runs as a systemd unit
+`skylight` repo). It was previously served at `https://ai.internal.thespragg.dev` — that
+name now belongs to the DeepSeek Harness below — and currently runs on devbox without a
+Caddy front end (reachable only on the box itself or via SSH). It runs as a systemd unit
 directly **on devbox itself** rather than in its own LXC/VM — Skylight wraps pi's agent SDK
 in-process (local filesystem + child-process calls against `SKYLIGHT_CWD`, not RPC to a
 remote host), so colocating it on devbox is what gives it genuinely zero added latency to
@@ -206,6 +208,53 @@ before Skylight will be usable:
 ```bash
 ssh devbox
 pi   # log into a model provider; Ctrl+C once done
+```
+
+## DeepSeek Harness (ai)
+
+`ai` is an LXC on Titan (10.0.40.16, 2 cores/6GB/32GB) running the
+[`smanx/deepseek-harness`](https://hub.docker.com/r/smanx/deepseek-harness) image —
+DeepSeek's DSH coding-agent web UI — served at `https://ai.internal.thespragg.dev`
+(Caddy + the pre-existing AdGuard rewrite; this hostname previously fronted Skylight,
+above). It works on the code in `Media/code` — a dedicated ZFS dataset on Titan,
+bind-mounted into the LXC at `/code` (the Immich/Seafile mp0 pattern) and into the
+harness container at `/code` via the compose `working_dir`, since DSH uses its invoking
+directory as the workspace root. The image is the `devtools` variant (git/python/build
+tools preinstalled) with a .NET 10 SDK layered on top via a small Dockerfile overlay
+(`roles/ai/templates/Dockerfile.j2`). Both base images are digest-pinned moving tags —
+update = pull → take the new digest → bump `ai_dsh_digest`/`ai_dotnet_sdk_digest` in
+`roles/ai/defaults/main.yml` → re-run the playbook; compose rebuilds the overlay onto
+the new base.
+
+Before the first run, create the ZFS dataset on Titan (not Ansible-managed — same
+reasoning as Immich's `Media/immich-data`):
+
+```bash
+zfs create -o compression=zstd -o atime=off -o xattr=sa Media/code
+```
+
+Then provision it like any other Titan LXC:
+
+```bash
+cd terraform/titan && terraform apply
+ansible-playbook playbooks/ai.yml
+ansible-playbook playbooks/caddy.yml
+```
+
+The harness proxy enforces HTTP Basic Auth (`PROXY_USERNAME`/`PROXY_PASSWORD` from
+`inventory/host_vars/ai/vault.yml` — both must be set or the proxy silently runs open;
+that same credential is the browser login). ufw + `DOCKER-USER` restrict direct access
+to Caddy only. `/code` gets sanoid snapshots on Titan but deliberately no restic job —
+its contents live on GitHub by design; DSH session state lives in a separate docker
+volume (`dsh-data`), not in `/code`. DSH itself expects DeepSeek API credentials on
+first use — configure them in the web UI.
+
+**Manual, one-time steps:**
+
+```bash
+cp inventory/host_vars/ai/vault.yml.example inventory/host_vars/ai/vault.yml
+# edit inventory/host_vars/ai/vault.yml with real values, then:
+ansible-vault encrypt inventory/host_vars/ai/vault.yml
 ```
 
 ## Goaly
