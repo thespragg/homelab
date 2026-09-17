@@ -1,9 +1,17 @@
 # Host-level config for Titan itself (ZFS ARC sizing, dump-directory
 # retention) - not tied to any one guest, so it runs standalone rather than
 # in a service playbook's titan preamble. See the 2026-08 RAM/storage
-# investigation for why these two exist.
+# investigation for why those two exist.
+#
+# code_share belongs here for the same reason: the NFS/SMB server for the
+# shared code dataset runs on the Proxmox node itself, not in any guest.
+# A kernel NFS server needs privileges an unprivileged LXC does not have -
+# which is the whole reason devbox used to be a VM - and serving the dataset
+# from the host that owns the pool keeps it a local filesystem rather than a
+# bind mount of a bind mount.
 - name: Configure Titan host
   hosts: titan
   become: true
   roles:
     - titan_host
+    - code_share

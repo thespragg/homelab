@@ -1,21 +1,71 @@
-# devbox's disk is a raw zvol on titan (Media/containers/vm-124-disk-0).
-# Terraform's `size = 128` (terraform/titan/devbox.tf) only sets the zvol's
-# logical volsize - the provider doesn't expose refreservation, so Proxmox
-# reserves the full 128GB up front by default even though devbox only uses
-# ~48GB. That reservation counts against the whole Media pool's free space
-# (shared by immich/seafile too), not just devbox's own quota, so it's
-# cleared here rather than left as dead weight - see the 2026-08
-# RAM/storage investigation.
-- name: Configure devbox VM host-side ZFS settings
+# keyctl, the mp0 bind mount and the tun device can only be set by root@pam,
+# not the terraform API token, so they're applied here instead (see the notes
+# in terraform/titan/devbox_lxc.tf). Sanoid also lives on titan itself, since
+# it manages the host's ZFS pool, not anything inside the container.
+#
+# The code dataset bound in below is shared with the ai container and served
+# over NFS/SMB; roles/code_share (playbooks/titan-host.yml) owns its
+# properties, quota and ownership - including measuring the container-root uid
+# mapping, which is why nothing here chowns it. Run that playbook first on a
+# fresh host.
+- name: Configure devbox container host-side settings
   hosts: titan
   become: true
-  tasks:
-    - name: Remove refreservation on devbox's zvol
+  pre_tasks:
+    - name: Check current container features
+      command: "pct config {{ proxmox_devbox_container_id }}"
+      register: devbox_current_config
+      changed_when: false
+
+    - name: Set keyctl feature flag
+      command: "pct set {{ proxmox_devbox_container_id }} --features nesting=1,keyctl=1"
+      when: "'keyctl=1' not in devbox_current_config.stdout"
+      register: devbox_features
+
+    # backup=0, unlike the ai container's identical bind (playbooks/ai.yml):
+    # the same dataset mounted into two containers with backup=1 on both would
+    # be dumped twice by any vzdump run. ai keeps ownership of backing it up.
+    - name: Set mp0 bind mount for the shared code ZFS dataset
+      command: >-
+        pct set {{ proxmox_devbox_container_id }}
+        --mp0 {{ code_share_path }},mp={{ devbox_container_mount_path }},backup=0
+      when: "'mp0:' not in devbox_current_config.stdout"
+      register: devbox_mp0
+
+    # Tailscale needs a tun device, and an unprivileged container gets none by
+    # default. There is no pct flag and no Terraform attribute for this - the
+    # raw lxc.* keys have to go into the container config directly. The
+    # alternative, tailscaled --tun=userspace-networking, is slower and can't
+    # accept inbound connections, which would cost devbox its own tailnet
+    # identity (see host_vars/devbox on why it's a plain client, not a router).
+    - name: Grant the container a tun device for Tailscale
+      ansible.builtin.blockinfile:
+        path: "/etc/pve/lxc/{{ proxmox_devbox_container_id }}.conf"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK - tailscale tun"
+        block: |
+          lxc.cgroup2.devices.allow: c 10:200 rwm
+          lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file
+      register: devbox_tun
+
+    # ContainerStorage is `sparse 0`, so Proxmox sets a refreservation equal to
+    # the container's full declared rootfs size - reserving all 80GB against
+    # the whole Media pool's free space (shared with immich/seafile) the moment
+    # Terraform creates it, whether or not devbox is using it. Same finding as
+    # the 2026-08 RAM/storage investigation, which cleared the equivalent
+    # reservation on devbox's old zvol. The `size` quota still applies.
+    - name: Remove refreservation on devbox's rootfs dataset
       community.general.zfs:
         name: "{{ devbox_zfs_disk_dataset }}"
         state: present
         extra_zfs_properties:
           refreservation: none
+
+    - name: Restart container to apply feature/mountpoint/device changes
+      command: "pct reboot {{ proxmox_devbox_container_id }}"
+      when: devbox_features is changed or devbox_mp0 is changed or devbox_tun is changed
+
+  roles:
+    - sanoid
 
 - name: Deploy dev box
   hosts: devbox

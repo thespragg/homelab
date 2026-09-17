@@ -20,6 +20,6 @@ variable "ssh_public_keys" {
     # next new host. ignore_changes on initialization[0].user_account (see
     # each container resource) means this only affects containers created
     # from here on, not a retroactive change to existing ones.
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK5qjg0izzTQYF9jzwOL8777E0C3Avb7n/4O6RlvPMKr root@devbox",
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM+eicVY3Lhrn0KCFKMJ0u58lg7ZEyrZF73zxhjaCuYW root@devbox (fleet access)",
   ]
 }

@@ -38,7 +38,11 @@ monitoring_deadmansswitches:
     window_hours: 252
     contact_point: immich-discord
 
+# devbox's fleet-access public key (roles/devbox generates the keypair at
+# /root/.ssh/id_ed25519_fleet; roles/common installs this, scoped to
+# devbox_ip via authorized_keys' from=, on every other host).
+devbox_ssh_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM+eicVY3Lhrn0KCFKMJ0u58lg7ZEyrZF73zxhjaCuYW root@devbox (fleet access)"
+
 ssh_authorized_keys:
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDybCE37umMe9ncx/tui+ahFL5cFCPXfY8GElM9ib0HM alistair.spragg@gmail.com"
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIgl6d6O1IfW9QO/0m7n0pUsxehSSz660IbBOOPFfzYB thespragg@alistair-desktop"
-  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK5qjg0izzTQYF9jzwOL8777E0C3Avb7n/4O6RlvPMKr root@devbox"

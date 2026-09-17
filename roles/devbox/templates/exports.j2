@@ -1,1 +1,0 @@
-{{ devbox_nfs_export_path }}{% for host in devbox_nfs_allowed_hosts %} {{ host }}(rw,sync,no_subtree_check,all_squash,anonuid=0,anongid=0){% endfor %}

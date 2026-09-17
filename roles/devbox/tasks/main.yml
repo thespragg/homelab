@@ -295,16 +295,27 @@
     version: "{{ devbox_flutter_channel }}"
     depth: 1
 
+# TAR_OPTIONS: flutter shells out to `tar -xzf` for its cached artifacts, and
+# the archives Google publishes carry their build machine's ownership (uid
+# 397546). GNU tar running as root honours that and calls chown, which fails
+# with EINVAL inside an unprivileged LXC - the uid is outside the container's
+# mapped range. --no-same-owner is already tar's behaviour for a non-root
+# user; this just asks for it explicitly, so the files land owned by the
+# extracting user instead. GNU tar reads TAR_OPTIONS from the environment,
+# which is the only lever here - the tar command itself is flutter's, not
+# ours. Harmless on a VM; required now that devbox is a container.
 - name: Point Flutter at the Android SDK
   command: "{{ devbox_flutter_dir }}/bin/flutter config --android-sdk {{ devbox_android_sdk_dir }}"
   environment:
     JAVA_HOME: "{{ devbox_java_home }}"
+    TAR_OPTIONS: --no-same-owner
   changed_when: false
 
 - name: Pre-cache Flutter Android build artifacts
   command: "{{ devbox_flutter_dir }}/bin/flutter precache --android"
   environment:
     JAVA_HOME: "{{ devbox_java_home }}"
+    TAR_OPTIONS: --no-same-owner
   changed_when: false
 
 - name: Install Flutter/Android env vars for login shells
@@ -328,6 +339,7 @@
   command: "{{ devbox_flutter_dir }}/bin/flutter doctor -v"
   environment:
     JAVA_HOME: "{{ devbox_java_home }}"
+    TAR_OPTIONS: --no-same-owner
   register: devbox_flutter_doctor
   changed_when: false
   failed_when: false
@@ -336,50 +348,13 @@
   debug:
     msg: "{{ devbox_flutter_doctor.stdout_lines }}"
 
-- name: Install NFS server
-  apt:
-    name: nfs-kernel-server
-    state: present
+# devbox no longer serves the code share itself. The NFS server that used to
+# live here - and that was the only reason devbox had to be a VM rather than
+# an LXC - now runs on Titan against the Media/code dataset directly
+# (roles/code_share), which devbox sees as a bind mount at /code instead of
+# over the network.
 
-# NFSv3 needs rpcbind/mountd/statd on top of 2049, each on its own
-# (potentially shifting) port. Pinning to v4-only keeps the firewall rule
-# below to a single, fixed port.
-- name: Restrict nfsd to NFSv4 only
-  community.general.ini_file:
-    path: /etc/nfs.conf
-    section: nfsd
-    option: vers3
-    value: "n"
-    mode: '0644'
-  notify: Restart nfs-kernel-server
-
-- name: Configure NFS export
-  template:
-    src: exports.j2
-    dest: /etc/exports
-    owner: root
-    group: root
-    mode: '0644'
-  notify: Reload NFS exports
-
-- name: Ensure nfs-kernel-server is started and enabled
-  systemd:
-    name: nfs-kernel-server
-    state: started
-    enabled: yes
-
-# all_squash + anonuid/anongid=0 maps every request from an allowed host to
-# root, regardless of the client's own UID - so a normal (non-root) Mac
-# account can mv/rm/cd freely without sudo. IP allowlist (not user auth) is
-# the actual trust boundary here, matching this repo's usual posture for
-# personal, single-user services - see goaly's ufw comment.
-- name: Allow NFS through firewall
-  ufw:
-    rule: allow
-    port: "2049"
-    proto: tcp
-    src: "{{ item }}"
-  loop: "{{ devbox_nfs_allowed_hosts }}"
+- import_tasks: rider.yml
 
 # Ad hoc dev servers bind whatever port a given project picks, so this opens
 # every port rather than tracking each one - see devbox_lan_allowed_hosts.

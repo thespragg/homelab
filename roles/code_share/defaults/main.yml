@@ -1,0 +1,51 @@
+# The ZFS dataset this role serves. It is bind-mounted into the LXCs that
+# work on it (ai, devbox) and exported over NFS/SMB to LAN clients from the
+# Proxmox host itself - the only place a kernel NFS server runs without
+# handing a container the privileges LXC exists to withhold, and the only
+# place the dataset is local rather than a bind mount of a bind mount.
+code_share_dataset: Media/code
+code_share_path: /Media/code
+
+# Empty default = exports nothing and allows nothing through ufw. Set the
+# real client subnet per host in host_vars (see conventions#module-interfaces
+# on booleans/safe defaults - same reasoning applies to an allowlist).
+code_share_allowed_hosts: []
+
+# A quota, not a reservation, so it never takes space away from immich or
+# seafile on the shared Media pool - it only costs anything once the
+# workspace actually grows into it.
+code_share_quota_gb: 100
+
+# ZFS sync mode for the dataset. `standard` is the safe default; the Titan
+# host_vars override sets `disabled` - see the comment there for why that
+# trade is acceptable for this specific dataset and nowhere else.
+code_share_zfs_sync: standard
+
+# nfsd worker threads. The stock 8 is sized for a NAS appliance, not a host
+# fronting an IDE that opens hundreds of files at once during an index pass.
+code_share_nfsd_threads: 16
+
+# Container used to *measure* the unprivileged-LXC uid mapping rather than
+# assume it - see the probe task in tasks/main.yml. Must name a running
+# unprivileged container that already bind-mounts code_share_dataset, so
+# that this role has no bootstrap dependency on the containers it serves.
+# No default: there is no sensible guess, and a wrong one would silently
+# chown the share to the wrong identity.
+code_share_probe_container_id: ""
+# Where code_share_path appears inside that container.
+code_share_probe_container_mount: /code
+
+# Samba needs a *name* to force share writes onto; the account is created
+# with whatever uid/gid the probe measures, and exists for no other purpose
+# (nologin, no home). NFS needs no such account - it squashes numerically.
+code_share_smb_user: code
+code_share_smb_password: "{{ vault_code_share_smb_password }}"
+# The share's name as clients see it (smb://<titan>/<name>). Separate from the
+# account above, which only exists to give the measured uid a name.
+code_share_smb_share_name: code
+
+# macOS is the only SMB client here, and Samba's fruit module is what stops
+# Finder scattering ._AppleDouble files across every source tree and doing a
+# copy+delete for every rename. Costs a little metadata overhead on a client
+# that doesn't need it, hence the toggle.
+code_share_macos_optimisations: true

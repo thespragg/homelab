@@ -91,6 +91,9 @@ later changes.
 ## Running
 
 ```bash
+# Titan host-level config, including the Media/code NFS/SMB share that the
+# devbox and ai containers bind-mount — run this before either of them.
+ansible-playbook playbooks/titan-host.yml
 ansible-playbook playbooks/proxmox.yml
 ansible-playbook playbooks/osrs-clan-bot.yml
 ansible-playbook playbooks/postgres.yml
@@ -106,38 +109,98 @@ Terraform — provision LXCs on Titan:
 cd terraform/titan && terraform apply
 ```
 
+## Code share (Titan)
+
+`Media/code` is the shared development workspace: a dedicated ZFS dataset on Titan,
+bind-mounted into the boxes that work on it (`devbox` at `/code`, `ai` at `/code`) and exported
+over NFSv4 and SMB3 to LAN clients by `roles/code_share`.
+
+The share runs on **Titan itself**, not in a guest. A kernel NFS server needs privileges an
+unprivileged LXC doesn't have — that was the only reason `devbox` used to be a VM — and serving
+from the host that owns the pool keeps the dataset a local filesystem rather than a bind mount of
+a bind mount. Deploy it with the rest of Titan's host-level config:
+
+```bash
+ansible-playbook playbooks/titan-host.yml
+```
+
+The role sets the dataset's ZFS properties and quota, owns it, templates `/etc/exports` and
+`/etc/samba/smb.conf`, creates the Samba account, and opens 2049/tcp + 445/tcp to
+`code_share_allowed_hosts` (`inventory/host_vars/titan/vars.yml`, currently the personal-devices
+subnet). The Samba password lives in `inventory/host_vars/titan/vault.yml` as
+`vault_code_share_smb_password` — read it back with
+`ansible-vault view inventory/host_vars/titan/vault.yml`. NFS has no password: it trusts the
+source IP, same posture as the rest of this repo's personal services.
+
+**No uid is hardcoded anywhere.** Unprivileged LXCs shift container uids by a base from
+`/etc/subuid`, and three things have to agree on the result: the dataset's owner, NFS's
+`anonuid`/`anongid`, and Samba's `force user`. Rather than writing `100000` down, the role
+*measures* it — it creates a directory as container root inside `code_share_probe_container_id`
+and `stat`s it from the host. That holds for any idmap scheme, including a future `/etc/subuid`
+reallocation. On the client side, NFS `all_squash` and Samba `force user` mean your Mac's local
+uid never reaches the dataset either.
+
+**Performance, honestly.** The big win for builds isn't the share at all — it's that `devbox`
+reaches `/code` as a local bind mount, so compiles and IDE indexing never touch the network.
+For clients that do go over the wire, two ceilings dominate and no amount of protocol tuning
+moves them: Titan's LAN uplink is a single 1GbE NIC, and `Media` is a two-disk 7200rpm mirror
+with no SLOG or L2ARC (~150–200 IOPS for the small random reads a source tree generates). That's
+why `code_share_zfs_sync` is set to `disabled` for this dataset — removing the in-pool ZIL seek
+on every NFS commit and SMB flush is the single biggest thing that *can* be tuned — and why
+SMB multichannel and jumbo frames are deliberately absent. An SSD special vdev or L2ARC on Titan
+is the only remaining step change.
+
+**Mount it from a Mac:**
+```bash
+# SMB (better Finder behaviour; authenticate as the `code` user)
+open 'smb://10.0.40.200/code'
+
+# or NFS
+mkdir -p ~/code
+sudo mount -t nfs -o vers=4,rsize=1048576,wsize=1048576,resvport 10.0.40.200:/Media/code ~/code
+# Unmount with: sudo umount ~/code
+```
+
 ## Dev box
 
-`devbox` is a personal .NET development VM on Titan (10.0.40.10, 4 cores/16GB/128GB), so
+`devbox` is a personal .NET development **LXC** on Titan (10.0.40.10, 4 cores/16GB/80GB), so
 Rider (JetBrains Gateway) and VS Code (Remote-SSH) give the same environment from both an
-arm64 Mac and an x64 workstation without syncing files between them. It's a VM rather than
-an LXC (unlike the rest of Titan's workloads) because it needs both nested Docker
-(Testcontainers) and a kernel NFS server, and NFS server support doesn't work inside an LXC
-container — even privileged — without giving up most of the isolation LXC exists for.
-Provision it from a Debian cloud image:
+arm64 Mac and an x64 workstation without syncing files between them. Source lives on the shared
+`Media/code` dataset above, bind-mounted at `/code`.
+
+It was a VM until 2026-09 for one reason only: it ran the kernel NFS server that exported its own
+`/root`, which an unprivileged container can't do. Now that Titan serves the share directly, that
+constraint is gone — and the container gets the workspace at native ZFS speed instead of over the
+network. It stays on Debian 12 (not 13, unlike Titan's newer containers) because the role keys
+its Docker apt repo off the distro release and installs Microsoft's `packages-microsoft-prod.deb`
+per major version; moving to Debian 13 is a separate change.
 
 ```bash
 cd terraform/titan && terraform apply
 ansible-playbook playbooks/devbox.yml
 ```
 
-The role installs Docker (for Testcontainers), the .NET SDKs listed in
-`devbox_dotnet_versions` (currently 9.0 and 10.0), zsh/oh-my-zsh with your git identity
-set from `devbox_git_user_name`/`devbox_git_user_email` in
-`inventory/host_vars/devbox/vars.yml`, and an NFSv4-only export of `devbox_nfs_export_path`
-(default `/root`) for Finder-level folder access — restricted by ufw to
-`devbox_nfs_allowed_hosts` (also in `inventory/host_vars/devbox/vars.yml`; defaults to the
-same client machines already trusted for direct postgres access — add your machine's IP if
-it's not one of those). It's reachable directly at 10.0.40.10 on the LAN, or from anywhere
-via the existing Tailscale subnet router (see `playbooks/tailscale.yml`). It also runs its
-own Tailscale client (plain client, not a router — `tailscale_advertise_routes` stays empty;
-auth key in `inventory/host_vars/devbox/vault.yml`, see `vault.yml.example`), so it has its
-own tailnet identity and can reach other tailnet peers directly — e.g. `adb` over Tailscale
-to a phone that's on the tailnet but not part of any advertised subnet. It also resolves internally at
-`dev.host.internal.thespragg.dev` (direct to the VM, not through Caddy — devbox doesn't run a
-web service to proxy), and is pre-added to `postgres_allowed_hosts` in
-`inventory/host_vars/postgres/vars.yml` so local dev work can reach the shared postgres
-without another Ansible run.
+The playbook's Titan-side preamble sets `keyctl` (Testcontainers), the `mp0` bind mount, and the
+`/dev/net/tun` entry Tailscale needs — all root@pam-only, hence `pct`/config-file rather than
+Terraform — then clears the rootfs dataset's refreservation, which `ContainerStorage`'s
+`sparse 0` setting would otherwise charge against the whole pool.
+
+The role installs Docker (for Testcontainers), the .NET SDKs listed in `devbox_dotnet_versions`
+(currently 9.0 and 10.0), Node, the Flutter/Android toolchain, zsh/oh-my-zsh with your git
+identity from `inventory/host_vars/devbox/vars.yml`, and Rider's remote-development backend
+(pinned by `devbox_rider_version` + `devbox_rider_sha256`, installed to `/opt/rider` and
+registered with Gateway so it uses that build rather than downloading its own on first connect).
+
+It's reachable directly at 10.0.40.10 on the LAN, or from anywhere via the existing Tailscale
+subnet router (see `playbooks/tailscale.yml`). It also runs its own Tailscale client (plain
+client, not a router — `tailscale_advertise_routes` stays empty; auth key in
+`inventory/host_vars/devbox/vault.yml`, see `vault.yml.example`), so it has its own tailnet
+identity and can reach other tailnet peers directly — e.g. `adb` over Tailscale to a phone that's
+on the tailnet but not part of any advertised subnet. It resolves internally at
+`dev.host.internal.thespragg.dev` (direct to the container, not through Caddy — devbox doesn't
+run a web service to proxy), and is pre-added to `postgres_allowed_hosts` in
+`inventory/host_vars/postgres/vars.yml` so local dev work can reach the shared postgres without
+another Ansible run.
 
 **Client-side setup (per machine, not Ansible-managed):**
 
@@ -150,25 +213,67 @@ Host devbox
     IdentityFile ~/.ssh/id_ed25519
 ```
 
-For Finder-level folder access (in addition to editing through Rider/VS Code, which needs
-none of this), mount the NFS export:
-```bash
-mkdir -p ~/devbox
-sudo mount -t nfs -o vers=4,resvport 10.0.40.10:/root ~/devbox
-# Unmount with: sudo umount ~/devbox
-```
+In JetBrains Gateway, choose *Connect via SSH* → `devbox`, then pick the **existing** IDE
+installation at `/opt/rider` rather than letting Gateway download one.
 
-If NFS ports aren't reachable (e.g. off-LAN without Tailscale), SSHFS works over plain SSH
-instead:
+For Finder-level access to your source, mount the code share — see the section above. If NFS/SMB
+ports aren't reachable (e.g. off-LAN without Tailscale), SSHFS works over plain SSH instead:
 ```bash
 brew install --cask macfuse
 brew install gromgit/fuse/sshfs-mac
 # Approve the macFUSE system extension in System Settings > Privacy & Security, then reboot if prompted.
 
 mkdir -p ~/devbox
-sshfs devbox:/root ~/devbox -o volname=devbox,reconnect,ServerAliveInterval=15,ServerAliveCountMax=3
+sshfs devbox:/code ~/devbox -o volname=devbox,reconnect,ServerAliveInterval=15,ServerAliveCountMax=3
 # Unmount with: umount ~/devbox
 ```
+
+### Migrating the VM to the LXC (one-off, 2026-09)
+
+Run this from Apollo or your Mac, **not** from devbox — this repo lives on the box being migrated.
+
+1. `ansible-playbook playbooks/titan-host.yml` — stands the share up while the VM is untouched.
+   Check `exportfs -v` on Titan afterwards: it should list `/Media/code` and nothing else. The
+   previous hand-written `/etc/exports` shared all of `/Media` to `*`; this is what retires it.
+2. `cd terraform/titan && terraform apply` — creates LXC 131 at 10.0.40.17, alongside the VM.
+3. `ansible-playbook playbooks/devbox.yml` (inventory already points at .17 during the migration).
+4. Copy the data. Both copies run **on the old VM**, pushing into the new container — not
+   from Titan. Two reasons: Titan's root has no key on devbox (the trust runs the other way),
+   and more importantly the destination must be the container's `/code`, not the host's
+   `/Media/code`. `rsync -a` preserves the *source's* ownership, so writing to the host path
+   would land the tree as uid 0 — outside the container's mapped range, where both containers
+   would see it as `nobody` and be unable to write it. Writing through the container's own
+   mount lets the kernel apply the idmap, so the ownership comes out right with no number
+   named anywhere. It still goes straight to the dataset: `/code` is the bind mount.
+   ```bash
+   # on the old VM
+   rsync -aHAX --info=progress2 /root/code/ root@10.0.40.17:/code/
+   ```
+   Then the home directory, VM → LXC. `/root` is ~48GB but only ~7GB is source and ~2GB is real
+   state; the rest is regenerable cache, so skip it rather than drag it across a 1GbE link:
+   ```bash
+   # on the old VM
+   rsync -aHAX -e ssh \
+     --exclude={code,.gradle,.cache,.vscode-server,.npm,.pub-cache,.dartServer,.bun,.rustup,.cargo,.pnpm-store,.nuget} \
+     /root/ root@10.0.40.17:/root/
+   ```
+   This carries all three SSH keypairs (`id_ed25519`, `id_ed25519_fleet`, `id_ed25519_gitolite`),
+   so nothing needs re-registering with GitHub, gitolite or the fleet. `/home/linuxbrew` is
+   deliberately not carried over.
+5. Re-run `playbooks/devbox.yml`, then `playbooks/skylight.yml`.
+6. Verify before touching the VM — in particular `docker info | grep "Storage Driver"` must say
+   `overlayfs`, not `vfs`, or Testcontainers will be unusably slow. Then confirm the identity
+   round-trip: write a file from devbox, from `pct exec 130` (ai), and from the Mac over SMB, and
+   check all three land with the same owner as `/Media/code` itself.
+7. Cut over: `qm shutdown 124`, set `ip_config` back to `10.0.40.10/24` in
+   `terraform/titan/devbox_lxc.tf` and `ansible_host` back to `10.0.40.10` in
+   `inventory/hosts.yml`, `terraform apply`, `pct reboot 131`, re-run `playbooks/devbox.yml`.
+   Reclaiming .10 is why caddy, AdGuard, `postgres_allowed_hosts`,
+   `titan_host_proxmox_api_allowed_hosts` and `roles/common`'s `from="10.0.40.10"` key
+   restriction all need no changes.
+8. After a soak: lift `protection` and `prevent_destroy` on the VM by hand, destroy VM 124,
+   delete `terraform/titan/devbox.tf`. Frees ~61GB, taking the Media pool from 83% to ~77%.
+   Until this step, rollback is just `qm start 124`.
 
 ## Skylight
 

@@ -1,0 +1,205 @@
+- name: Assert a probe container is configured
+  ansible.builtin.assert:
+    that:
+      - code_share_probe_container_id | string | length > 0
+    fail_msg: >-
+      code_share_probe_container_id must name a *running* unprivileged LXC that
+      already bind-mounts {{ code_share_dataset }} at
+      {{ code_share_probe_container_mount }} - this role measures the container
+      uid mapping from it rather than assuming one. Set it in
+      inventory/host_vars/titan/vars.yml.
+
+# The share has three consumers that each need to agree on one identity: the
+# dataset's owner, NFS's anonuid/anongid, and Samba's force user. In an
+# unprivileged LXC that identity is container root shifted by a base from
+# /etc/subuid, which is an allocation detail - not a constant - so nothing in
+# this role writes the number down.
+#
+# shell (conventions#shell-vs-modules): no module exposes an LXC's uid
+# mapping, and parsing /etc/subuid would only ever confirm the *default*
+# idmap - a container carrying its own lxc.idmap lines would silently
+# disagree. Creating a directory as container root and stat'ing it from the
+# host measures the mapping that is actually in force, whatever produced it.
+# changed_when: false is accurate rather than a silencer: the probe directory
+# is removed in the same command, so the task's net effect on the host is nil.
+- name: Measure the host uid/gid that the probe container's root maps to
+  ansible.builtin.shell: |
+    set -eu
+    probe="{{ code_share_path }}/.ansible-uid-probe"
+    pct exec {{ code_share_probe_container_id }} -- \
+      install -d -m 0700 "{{ code_share_probe_container_mount }}/.ansible-uid-probe"
+    stat -c '%u %g' "$probe"
+    rmdir "$probe"
+  register: code_share_uid_probe
+  changed_when: false
+  check_mode: false
+
+- name: Record the measured owner uid/gid
+  ansible.builtin.set_fact:
+    code_share_owner_uid: "{{ code_share_uid_probe.stdout.split()[0] }}"
+    code_share_owner_gid: "{{ code_share_uid_probe.stdout.split()[1] }}"
+
+- name: Set ZFS properties on the code dataset
+  # dnodesize=auto pairs with the xattr=sa the dataset already carries - it
+  # only affects objects created from here on, which is why it is worth
+  # setting now, while the dataset is still effectively empty, rather than
+  # after a migration has written 6-7GB of source into it.
+  community.general.zfs:
+    name: "{{ code_share_dataset }}"
+    state: present
+    extra_zfs_properties:
+      quota: "{{ code_share_quota_gb }}G"
+      sync: "{{ code_share_zfs_sync }}"
+      dnodesize: auto
+
+- name: Own the share root as the container-mapped root
+  # Not recursive, deliberately: everything created underneath inherits from
+  # here, and a recursive chown across a populated source tree is a slow
+  # no-op on every subsequent run. Same reasoning as the per-guest chown
+  # tasks in playbooks/immich.yml and playbooks/seafile.yml.
+  ansible.builtin.file:
+    path: "{{ code_share_path }}"
+    state: directory
+    owner: "{{ code_share_owner_uid }}"
+    group: "{{ code_share_owner_gid }}"
+    mode: '0755'
+
+- name: Install the NFS and SMB servers
+  ansible.builtin.apt:
+    name:
+      - nfs-kernel-server
+      - samba
+    state: present
+
+# NFSv3 needs rpcbind/mountd/statd on top of 2049, each on its own
+# (potentially shifting) port. Pinning to v4-only keeps the firewall rules
+# below to a single fixed port - same reasoning the devbox role used when it
+# still ran the export itself.
+- name: Restrict nfsd to NFSv4 only
+  community.general.ini_file:
+    path: /etc/nfs.conf
+    section: nfsd
+    option: vers3
+    value: "n"
+    mode: '0644'
+  notify: Restart nfs-kernel-server
+
+- name: Set the nfsd thread count
+  # The stock 8 threads is sized for occasional file access, not an IDE
+  # opening hundreds of files at once during an index pass.
+  community.general.ini_file:
+    path: /etc/nfs.conf
+    section: nfsd
+    option: threads
+    value: "{{ code_share_nfsd_threads }}"
+    mode: '0644'
+  notify: Restart nfs-kernel-server
+
+- name: Configure NFS exports
+  # This file is templated wholesale, which is the point: Titan's previous,
+  # hand-written /etc/exports shared the *entire* /Media pool (immich and
+  # seafile data included) to `*`. That export is dormant only because nfsd
+  # is stopped and ufw denies 2049 - it is still loaded in the kernel export
+  # table. Replacing the file, then flushing handlers below, retires it
+  # before this role starts nfsd for the first time.
+  ansible.builtin.template:
+    src: exports.j2
+    dest: /etc/exports
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload NFS exports
+
+- name: Apply the new export table before nfsd is started
+  # Ordering, not decoration: without this the old world-readable /Media
+  # export would still be live in the kernel for the window between nfsd
+  # starting and the end-of-play handler run.
+  ansible.builtin.meta: flush_handlers
+
+- name: Create the group smbd forces share writes onto
+  ansible.builtin.group:
+    name: "{{ code_share_smb_user }}"
+    gid: "{{ code_share_owner_gid }}"
+    system: true
+    state: present
+
+- name: Create the user smbd forces share writes onto
+  # Exists purely to give the measured uid a name for smb.conf's force user -
+  # it is never logged into and owns nothing outside the share.
+  ansible.builtin.user:
+    name: "{{ code_share_smb_user }}"
+    uid: "{{ code_share_owner_uid }}"
+    group: "{{ code_share_smb_user }}"
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+    system: true
+    state: present
+
+- name: Check whether the Samba account already exists
+  ansible.builtin.command: pdbedit --list --user={{ code_share_smb_user }}
+  register: code_share_pdbedit
+  changed_when: false
+  check_mode: false
+  # pdbedit exits non-zero when the account is simply absent from the passdb,
+  # which is exactly the state this task exists to detect - it is not an
+  # error. Any other failure surfaces on the smbpasswd task below instead.
+  failed_when: false
+
+- name: Create the Samba account
+  # shell (conventions#shell-vs-modules): no module manages Samba's passdb,
+  # and smbpasswd only reads the password from stdin. Guarded on the pdbedit
+  # probe above so it runs once rather than resetting the password (and
+  # reporting a change) on every play.
+  ansible.builtin.shell: >-
+    printf '%s\n%s\n' '{{ code_share_smb_password }}' '{{ code_share_smb_password }}'
+    | smbpasswd -s -a {{ code_share_smb_user }}
+  when: code_share_pdbedit.rc != 0
+  changed_when: true
+  no_log: true
+
+- name: Configure Samba
+  ansible.builtin.template:
+    src: smb.conf.j2
+    dest: /etc/samba/smb.conf
+    owner: root
+    group: root
+    mode: '0644'
+    validate: testparm -s %s
+  notify: Restart smbd
+
+- name: Allow NFS through the firewall
+  ansible.builtin.ufw:
+    rule: allow
+    port: "2049"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ code_share_allowed_hosts }}"
+
+- name: Allow SMB through the firewall
+  ansible.builtin.ufw:
+    rule: allow
+    port: "445"
+    proto: tcp
+    src: "{{ item }}"
+  loop: "{{ code_share_allowed_hosts }}"
+
+- name: Ensure the NFS and SMB servers are started and enabled
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - nfs-kernel-server
+    - smbd
+
+- name: Disable NetBIOS name serving
+  # SMB3 needs nothing but 445, and macOS discovers shares over mDNS rather
+  # than NetBIOS - so nmbd would only broadcast this host into a workgroup
+  # nothing browses. Masked, not merely stopped, so installing/upgrading
+  # samba can't quietly start it again.
+  ansible.builtin.systemd:
+    name: nmbd
+    state: stopped
+    enabled: false
+    masked: true

@@ -1,0 +1,84 @@
+# Rider's remote-dev backend, so JetBrains Gateway connects to a build this
+# repo pins rather than downloading its own on first connect. Gateway reaches
+# it over plain SSH, which roles/common already allows - no new ports.
+
+- name: Install Rider backend runtime dependencies
+  # The backend runs headless but the bundled JBR still links AWT's X11 and
+  # font stack at startup, and libsecret backs its credential storage. Without
+  # these the backend exits before Gateway ever sees it.
+  apt:
+    name:
+      - fontconfig
+      - libfreetype6
+      - libnss3
+      - libsecret-1-0
+      - libxext6
+      - libxi6
+      - libxkbcommon0
+      - libxrender1
+      - libxtst6
+      - procps
+    state: present
+
+- name: Check whether this Rider version is already installed
+  stat:
+    path: "{{ devbox_rider_install_dir }}/bin/remote-dev-server.sh"
+  register: devbox_rider_installed
+
+- name: Create the Rider install directory
+  file:
+    path: "{{ devbox_rider_install_dir }}"
+    state: directory
+    mode: '0755'
+  when: not devbox_rider_installed.stat.exists
+
+- name: Download Rider
+  get_url:
+    url: "https://download.jetbrains.com/rider/JetBrains.Rider-{{ devbox_rider_version }}.tar.gz"
+    dest: /tmp/rider.tar.gz
+    checksum: "sha256:{{ devbox_rider_sha256 }}"
+    mode: '0644'
+  when: not devbox_rider_installed.stat.exists
+
+- name: Extract Rider
+  # --strip-components=1 rather than extracting into /opt and then moving:
+  # JetBrains' tarball wraps everything in a "JetBrains Rider-<version>"
+  # directory whose name (spaces included) is theirs to change, so this
+  # doesn't depend on guessing it.
+  unarchive:
+    src: /tmp/rider.tar.gz
+    dest: "{{ devbox_rider_install_dir }}"
+    remote_src: yes
+    extra_opts:
+      - --strip-components=1
+      # Same reason as the flutter TAR_OPTIONS in tasks/main.yml: JetBrains'
+      # tarball carries its build machine's ownership, and restoring that as
+      # root fails inside an unprivileged LXC.
+      - --no-same-owner
+  when: not devbox_rider_installed.stat.exists
+  register: devbox_rider_unpacked
+
+- name: Clean up the downloaded Rider archive
+  file:
+    path: /tmp/rider.tar.gz
+    state: absent
+  when: not devbox_rider_installed.stat.exists
+
+- name: Point {{ devbox_rider_dir }} at the installed version
+  file:
+    src: "{{ devbox_rider_install_dir }}"
+    dest: "{{ devbox_rider_dir }}"
+    state: link
+
+- name: Check whether Gateway already has a registered backend location
+  stat:
+    path: /root/.cache/JetBrains/RemoteDev/userProvidedDist
+  register: devbox_rider_registered
+
+- name: Register the backend location for JetBrains Gateway
+  # This is what makes Gateway offer the pinned install on connect instead of
+  # silently downloading its own copy. Re-run on a version bump (the unpack
+  # changed) or if the registration is missing - not on every play.
+  command: "{{ devbox_rider_dir }}/bin/remote-dev-server.sh registerBackendLocationForGateway"
+  when: devbox_rider_unpacked is changed or not devbox_rider_registered.stat.exists
+  changed_when: true

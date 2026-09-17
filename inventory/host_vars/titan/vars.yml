@@ -4,6 +4,7 @@ proxmox_immich_container_id: 127
 proxmox_seafile_container_id: 128
 proxmox_gitolite_container_id: 129
 proxmox_ai_container_id: 130
+proxmox_devbox_container_id: 131
 
 # devbox: terraform/titan talks to this API directly (main.tf's endpoint).
 # caddy: fronts it for browser access as the "titan" proxy
@@ -13,6 +14,7 @@ proxmox_ai_container_id: 130
 titan_host_proxmox_api_allowed_hosts:
   - 10.0.40.10 # devbox
   - 10.0.40.4 # caddy
+  - 10.0.20.0/24 # alistair-desktop - runs terraform directly against this API
 
 # Used by playbooks/immich.yml's titan-side preamble to set the mp0 bind
 # mount (root@pam-only, so it's pct-managed like keyctl - see immich.tf).
@@ -40,28 +42,56 @@ immich_zfs_dataset_quota_gb: 350
 seafile_zfs_dataset_path: /Media/seafile-data
 seafile_container_mount_path: /data/seafile
 
-# Used by playbooks/ai.yml's titan-side preamble to set the mp0 bind mount
-# (root@pam-only, so it's pct-managed - see ai.tf). ai_container_mount_path
-# must match roles/ai's ai_workspace_location default (both describe the same
-# mountpoint from opposite sides of the bind) - it's also the harness
-# container's working_dir, since DSH uses its invoking directory as the
-# workspace root.
-ai_zfs_dataset_path: /Media/code
-ai_container_mount_path: /code
-
-# Used by playbooks/ai.yml's titan-side preamble to set the code dataset's
-# ZFS quota. A quota, not a reservation, so it doesn't take space away from
-# immich/seafile on the shared Media pool - it only costs anything once the
-# workspace actually grows into it (same reasoning as immich above).
+# The shared code workspace. Named code_share_* rather than ai_* because it
+# now has three consumers, not one: the ai harness, devbox, and roles/code_share
+# (which serves it over NFS/SMB from this host). Both playbooks' titan-side
+# preambles read these to set their mp0 bind mount, which is root@pam-only and
+# so stays pct-managed rather than declared in Terraform - see ai.tf.
+#
 # Deliberately the only local safety net: /code gets sanoid snapshots but no
 # restic job - its contents live on GitHub by design.
-ai_zfs_dataset_name: Media/code
-ai_zfs_dataset_quota_gb: 100
+code_share_dataset: Media/code
+code_share_path: /Media/code
+code_share_quota_gb: 100
 
-# Used by playbooks/devbox.yml's titan-side preamble to clear the zvol's
-# default refreservation (see the 2026-08 RAM/storage investigation) - vm_id
-# 124 per terraform/titan/devbox.tf.
-devbox_zfs_disk_dataset: Media/containers/vm-124-disk-0
+# Each container's own view of the same bind. ai_container_mount_path must
+# match roles/ai's ai_workspace_location default - it's also the harness
+# container's working_dir, since DSH uses its invoking directory as the
+# workspace root. devbox uses the same path so a checkout is at one address
+# on both boxes.
+ai_container_mount_path: /code
+devbox_container_mount_path: /code
+
+# Personal devices - the same subnet devbox's NFS export trusted when devbox
+# was still a VM serving it. IP allowlist (not user auth) is the trust
+# boundary here, matching this repo's usual posture for personal,
+# single-user services.
+code_share_allowed_hosts:
+  - 10.0.20.0/24
+
+# Overrides the role's safe `standard` default. Media is a two-disk 7200rpm
+# mirror with no SLOG, so every NFS commit and SMB flush costs a seek to an
+# in-pool ZIL - it is the single biggest thing making the share feel slow.
+# Disabling sync trades the last few seconds of writes on an unclean host
+# crash for that, which is acceptable for this dataset specifically: git is
+# the source of truth, sanoid snapshots it hourly, and it is already
+# documented above as having no restic job by design. Do not copy this onto
+# immich/seafile, whose contents are not reconstructible from anywhere else.
+code_share_zfs_sync: disabled
+
+# The container roles/code_share measures the unprivileged-LXC uid mapping
+# from, instead of hardcoding the current /etc/subuid base. ai rather than
+# devbox because it already bind-mounts the dataset and predates it, so the
+# share has no bootstrap dependency on the box it serves.
+code_share_probe_container_id: "{{ proxmox_ai_container_id }}"
+
+# Used by playbooks/devbox.yml's titan-side preamble to clear the rootfs
+# dataset's default refreservation. ContainerStorage is `sparse 0`, so
+# Proxmox reserves the container's full declared size up front against the
+# whole Media pool's free space rather than its own quota - same reasoning as
+# the 2026-08 RAM/storage investigation, which cleared it on devbox's old
+# zvol. vm_id 131 per terraform/titan/devbox_lxc.tf.
+devbox_zfs_disk_dataset: Media/containers/subvol-131-disk-0
 
 sanoid_datasets:
   - name: Media/immich-data

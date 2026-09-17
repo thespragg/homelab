@@ -2,6 +2,10 @@
 # terraform API token, so they're applied here instead (see the notes in
 # terraform/titan/ai.tf). Sanoid also lives on titan itself, since it
 # manages the host's ZFS pool, not anything inside the container.
+#
+# The code dataset this binds is shared with devbox and served over NFS/SMB;
+# roles/code_share (playbooks/titan-host.yml) owns its properties, quota and
+# ownership. Run that playbook before this one on a fresh host.
 - name: Configure ai container host-side settings
   hosts: titan
   become: true
@@ -19,38 +23,18 @@
     - name: Set mp0 bind mount for the workspace code ZFS dataset
       command: >-
         pct set {{ proxmox_ai_container_id }}
-        --mp0 {{ ai_zfs_dataset_path }},mp={{ ai_container_mount_path }},backup=1
+        --mp0 {{ code_share_path }},mp={{ ai_container_mount_path }},backup=1
       when: "'mp0:' not in ai_current_config.stdout"
       register: ai_mp0
 
-    # Unprivileged LXCs remap container root (uid 0) to host uid 100000 (see
-    # /etc/subuid). The dataset is created root:root 0755 by zfs create, which
-    # the mapped uid can't write into - chown it to the mapped root once so
-    # the container (and the harness container Docker runs inside it, whose
-    # in-container root is this same mapped uid) can write /code. Not
-    # recursive: the dataset is empty at this point - everything under it
-    # inherits from here.
-    - name: Chown the ZFS dataset to the container's mapped root uid/gid
-      ansible.builtin.file:
-        path: "{{ ai_zfs_dataset_path }}"
-        owner: "100000"
-        group: "100000"
-        mode: '0755'
-        state: directory
-
+    # Dataset ownership, quota and ZFS properties are not set here any more:
+    # roles/code_share (playbooks/titan-host.yml) owns them, because the
+    # dataset now has two consumers - this container and devbox - plus an
+    # NFS/SMB export. That role also measures the container-root uid mapping
+    # rather than hardcoding 100000, which is what this task used to do.
     - name: Restart container to apply feature/mountpoint changes
       command: "pct reboot {{ proxmox_ai_container_id }}"
       when: ai_features is changed or ai_mp0 is changed
-
-    # See the comment on ai_zfs_dataset_quota_gb (host_vars/titan) for why
-    # this exists and why it's safe to raise. No restart needed - ZFS quotas
-    # apply live.
-    - name: Set quota on the code ZFS dataset
-      community.general.zfs:
-        name: "{{ ai_zfs_dataset_name }}"
-        state: present
-        extra_zfs_properties:
-          quota: "{{ ai_zfs_dataset_quota_gb }}G"
 
   roles:
     - sanoid

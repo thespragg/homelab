@@ -1,0 +1,75 @@
+# {{ ansible_managed }} (roles/code_share)
+#
+# Templated wholesale rather than appended to. The stock Debian file that was
+# here carried a guest-writable [external] share, [homes] and the printing
+# stack - none of them served anything (smbd was not even running), all of
+# them surface area.
+
+[global]
+   workgroup = WORKGROUP
+   server string = Titan code share
+   server role = standalone server
+
+   # SMB3 only. SMB1/2 exist here for no client that matters - macOS, Linux
+   # and Windows have all spoken SMB3 for years - and SMB1 in particular is
+   # both the slowest and the one with a history.
+   server min protocol = SMB3_00
+
+   # No anonymous access: a failed login is a failed login, not a silent
+   # downgrade to the guest account.
+   map to guest = never
+
+   hosts allow = {{ code_share_allowed_hosts | join(' ') }}
+   hosts deny = 0.0.0.0/0
+
+   # Throughput. sendfile keeps bulk reads out of userspace entirely, which
+   # matters most for the large sequential reads (build outputs, package
+   # caches) this share sees. The aio sizes are Samba's own current defaults,
+   # pinned rather than tuned: 1 means every request goes through AIO instead
+   # of blocking smbd's main loop, and on a pool where a single seek costs
+   # more than any syscall, that is not a default worth inheriting silently.
+   use sendfile = yes
+   aio read size = 1
+   aio write size = 1
+
+   # Deliberately NOT set, so nobody adds them back as an "optimisation":
+   #   socket options    - Samba upstream has advised against overriding the
+   #                       kernel's own tuning for years; it is a 2005 answer.
+   #   server multi channel support - needs multiple NICs or RSS to do
+   #                       anything. Titan reaches the LAN through a single
+   #                       1GbE uplink (eno1), so it would be pure inertia.
+
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+   logging = file
+
+[{{ code_share_smb_share_name }}]
+   comment = Shared code workspace
+   path = {{ code_share_path }}
+   browseable = yes
+   read only = no
+   guest ok = no
+   valid users = {{ code_share_smb_user }}
+   # Same trick as NFS's all_squash: every write lands as the one identity
+   # the dataset and the LXC bind mounts agree on, whatever the client is.
+   force user = {{ code_share_smb_user }}
+   force group = {{ code_share_smb_user }}
+   create mask = 0644
+   directory mask = 0755
+{% if code_share_macos_optimisations %}
+
+   # Finder otherwise litters every source tree with ._AppleDouble sidecars
+   # and turns each rename into copy+delete. streams_xattr keeps the Mac
+   # metadata in xattrs (the dataset is already xattr=sa) instead of files.
+   vfs objects = fruit streams_xattr
+   fruit:metadata = stream
+   fruit:posix_rename = yes
+   fruit:veto_appledouble = no
+   fruit:delete_empty_adfiles = yes
+   fruit:wipe_intentionally_left_blank_rfork = yes
+{% endif %}

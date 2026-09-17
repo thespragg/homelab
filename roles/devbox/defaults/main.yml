@@ -8,16 +8,12 @@ devbox_node_version: "22"
 devbox_git_user_name: ""
 devbox_git_user_email: ""
 
-devbox_nfs_export_path: /root
-devbox_nfs_allowed_hosts:
-  - 10.0.20.0/24
-
 # devbox runs ad hoc dev servers on whatever port a given project picks, so
 # rather than opening each one individually, trust the personal-devices
-# subnet wholesale - same source subnet devbox_nfs_allowed_hosts already
-# trusts (this is where clients actually connect from, not 10.0.40.0/24
-# where the LXCs/VMs themselves live), just without a fixed port. Nothing
-# outside this subnet gets in (default deny from common/, SSH excepted).
+# subnet wholesale - the same subnet code_share_allowed_hosts trusts for the
+# code share on Titan, since that's where clients actually connect from, not
+# 10.0.40.0/24 where the containers themselves live. Nothing outside this
+# subnet gets in (default deny from common/, SSH excepted).
 devbox_lan_allowed_hosts:
   - 10.0.20.0/24
 
@@ -37,3 +33,19 @@ devbox_android_cmdline_tools_sha256: "4e4c464f145a7512b57d088ac6c278c03c9eea6108
 # bump these together when Play raises the bar again.
 devbox_android_platform: "36"
 devbox_android_build_tools_version: "36.0.0"
+
+# JetBrains Rider's remote-development backend. Gateway can download a backend
+# itself on first connect, but then the version is whatever that client
+# happened to fetch, into a cache no playbook manages - so it's pinned here
+# and registered with Gateway instead (see tasks/rider.yml).
+#
+# Pinned against https://data.services.jetbrains.com/products/releases?code=RD&latest=true&type=release
+# (checked 2026-09-16), whose `checksumLink` is where the digest below comes
+# from - bump the version and checksum together when updating.
+devbox_rider_version: "2026.2.1"
+devbox_rider_sha256: "f7a485d26b133daea3e6ebc1257dd4e55aacbf48ca8b4b47dffaef3e1905ebe2"
+# Versioned install dir with a stable symlink over it, so an upgrade lands
+# beside the old one rather than half-overwriting a build Gateway may be
+# mid-connection to.
+devbox_rider_dir: /opt/rider
+devbox_rider_install_dir: "/opt/rider-{{ devbox_rider_version }}"

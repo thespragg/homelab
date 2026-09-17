@@ -37,6 +37,12 @@
       - git
       - sudo
       - unzip
+      # Base admin tooling, not a per-host dependency: moving state between
+      # hosts is a fleet-wide operation (the devbox VM-to-LXC migration in
+      # README.md is one), and a freshly-provisioned Debian container has no
+      # rsync, so the first thing anyone needs it for is the one time it
+      # isn't there yet.
+      - rsync
       - ufw
     state: present
 

@@ -1,0 +1,21 @@
+# {{ ansible_managed }} (roles/code_share)
+#
+# Only the code dataset is exported, and only to code_share_allowed_hosts.
+# This file previously shared all of /Media - every guest's data - to `*`.
+#
+# all_squash with anonuid/anongid set to the uid container root maps to is
+# what makes this work from any client without uid coordination: whatever
+# uid a Mac happens to use locally, its writes land on the dataset as the
+# same identity the LXCs write as. The numbers below are measured at run
+# time, never assumed (see roles/code_share/tasks/main.yml).
+#
+# sync (not async) is deliberate: durability for this dataset is traded at
+# the ZFS layer via code_share_zfs_sync, in one place, so it applies equally
+# to NFS, SMB and the LXC bind mounts - rather than having the NFS layer
+# additionally lie to clients about what has been committed.
+{% if code_share_allowed_hosts | length > 0 %}
+{{ code_share_path }}{% for host in code_share_allowed_hosts %} {{ host }}(rw,sync,no_subtree_check,all_squash,anonuid={{ code_share_owner_uid }},anongid={{ code_share_owner_gid }}){% endfor %}
+
+{% else %}
+# code_share_allowed_hosts is empty - nothing is exported.
+{% endif %}

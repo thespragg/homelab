@@ -1,0 +1,10 @@
+# Copy this to vault.yml and fill in your values, then encrypt it:
+#   ansible-vault encrypt --encrypt-vault-id default inventory/host_vars/titan/vault.yml
+# (vault.yml itself is not gitignored - it must never be committed unencrypted)
+
+# Password for the Samba account roles/code_share creates to serve the shared
+# code dataset (code_share_smb_user, default "code"). There is no NFS
+# equivalent - NFS trusts the source IP, per code_share_allowed_hosts.
+# Any long random string; it is only ever typed into a client's keychain.
+#   openssl rand -base64 24
+# vault_code_share_smb_password: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
