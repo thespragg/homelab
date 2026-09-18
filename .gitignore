@@ -1,6 +1,7 @@
 *.retry
 .vault-password
 .DS_Store
+._*
 bootstrap/opnsense/config.xml
 build/
 *.img
