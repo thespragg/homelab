@@ -1,6 +1,5 @@
 postgres_allowed_hosts:
   - 10.0.40.9
-  - 10.0.40.11
   - 10.0.20.118
   - 10.0.20.102
   - 10.0.20.124
@@ -17,9 +16,6 @@ postgres_databases:
   - name: planr
     user: planr_app
     password: "{{ vault_planr_db_password }}"
-  - name: goaly
-    user: goaly_user
-    password: "{{ vault_goaly_db_password }}"
 
 # Still SQL_ASCII from before roles/postgres enforced encoding on create -
 # paperless is the only one migrated so far. Drop each name once it's had
@@ -27,7 +23,6 @@ postgres_databases:
 postgres_legacy_encoding_databases:
   - osrs_clan_bot
   - planr
-  - goaly
 
 restic_jobs:
   - name: osrs-clan-bot

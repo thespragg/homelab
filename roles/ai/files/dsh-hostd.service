@@ -1,0 +1,37 @@
+[Unit]
+Description=dsh-hostd: narrow host broker for dsh harness stages
+Documentation=file:///opt/dsh-hostd/README.md
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/dsh-hostd/dsh_hostd.py serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+Environment=DSH_HOSTD_CONFIG=/etc/dsh-hostd/config.json
+
+# The service only needs the Docker socket and netfilter. Everything else is
+# read-only or hidden, so even a compromised broker cannot read /root or
+# write /code.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/dsh-hostd /var/log/dsh-hostd -/run/xtables.lock
+StateDirectory=dsh-hostd
+LogsDirectory=dsh-hostd
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target

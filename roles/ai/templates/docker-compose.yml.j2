@@ -24,6 +24,12 @@ services:
       # /code - sessions are disposable working state, /code is the durable
       # artifact.
       - dsh-data:/root/.dsh
+{% if ai_hostd_enabled | bool %}
+      # dsh-hostd broker socket (read-only; see
+      # roles/ai/files/dsh-hostd/README.md) - the harness's only channel to
+      # the host, used by the dsh-hostctl plugin's stage tools.
+      - "{{ ai_hostd_socket_dir }}:/run/dsh-hostd:ro"
+{% endif %}
     environment:
       PROXY_PORT: "{{ ai_port }}"
       # Both set => the proxy's HTTP Basic Auth (covers HTTP and WebSocket).

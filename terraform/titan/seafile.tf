@@ -6,7 +6,7 @@ resource "proxmox_virtual_environment_container" "seafile" {
 
   # keyctl (unlike nesting) can only be set by root@pam, not by the terraform
   # API token, so Ansible manages it via pct (playbooks/seafile.yml), same
-  # pattern as immich.tf/paperless.tf/goaly.tf. The mp0 bind mount below has
+  # pattern as immich.tf/paperless.tf. The mp0 bind mount below has
   # the same root@pam restriction, so it's also Ansible-managed, not declared
   # here.
   features {

@@ -99,7 +99,6 @@ ansible-playbook playbooks/osrs-clan-bot.yml
 ansible-playbook playbooks/postgres.yml
 ansible-playbook playbooks/paperless.yml
 ansible-playbook playbooks/monitoring.yml
-ansible-playbook playbooks/goaly.yml
 ansible-playbook playbooks/caddy.yml
 cd terraform/apollo && terraform apply
 ```
@@ -257,10 +256,9 @@ Run this from Apollo or your Mac, **not** from devbox — this repo lives on the
      --exclude={code,.gradle,.cache,.vscode-server,.npm,.pub-cache,.dartServer,.bun,.rustup,.cargo,.pnpm-store,.nuget} \
      /root/ root@10.0.40.17:/root/
    ```
-   This carries all three SSH keypairs (`id_ed25519`, `id_ed25519_fleet`, `id_ed25519_gitolite`),
-   so nothing needs re-registering with GitHub, gitolite or the fleet. `/home/linuxbrew` is
-   deliberately not carried over.
-5. Re-run `playbooks/devbox.yml`, then `playbooks/skylight.yml`.
+   This carries both SSH keypairs (`id_ed25519`, `id_ed25519_fleet`), so nothing needs
+   re-registering with GitHub or the fleet. `/home/linuxbrew` is deliberately not carried over.
+5. Re-run `playbooks/devbox.yml`.
 6. Verify before touching the VM — in particular `docker info | grep "Storage Driver"` must say
    `overlayfs`, not `vfs`, or Testcontainers will be unusably slow. Then confirm the identity
    round-trip: write a file from devbox, from `pct exec 130` (ai), and from the Mac over SMB, and
@@ -275,53 +273,13 @@ Run this from Apollo or your Mac, **not** from devbox — this repo lives on the
    delete `terraform/titan/devbox.tf`. Frees ~61GB, taking the Media pool from 83% to ~77%.
    Until this step, rollback is just `qm start 124`.
 
-## Skylight
-
-`skylight` is a local-LAN web UI for the [pi.dev](https://pi.dev) coding agent (from the
-`skylight` repo). It was previously served at `https://ai.internal.thespragg.dev` — that
-name now belongs to the DeepSeek Harness below — and currently runs on devbox without a
-Caddy front end (reachable only on the box itself or via SSH). It runs as a systemd unit
-directly **on devbox itself** rather than in its own LXC/VM — Skylight wraps pi's agent SDK
-in-process (local filesystem + child-process calls against `SKYLIGHT_CWD`, not RPC to a
-remote host), so colocating it on devbox is what gives it genuinely zero added latency to
-the dev environment it operates against, the same toolchain Rider/VS Code Remote-SSH already
-treat as the real dev machine. Deploy it after devbox itself:
-
-```bash
-ansible-playbook playbooks/devbox.yml
-ansible-playbook playbooks/skylight.yml
-```
-
-The role installs the global `pi` CLI (pinned via `skylight_pi_version`), clones/pulls
-`skylight_repo_url` (default `git@github.com:thespragg/Skylight.git`, branch
-`skylight_repo_version`, default `main`) into `/opt/skylight/src` over the SSH keypair the
-devbox role already registered with GitHub, runs `npm ci && npm run build` when the checkout
-changes, and runs the built server as root (matching devbox's own single-root-user model —
-the agent needs the same filesystem/toolchain access an interactive root session there
-already has). `SKYLIGHT_CWD` defaults to a scratchpad directory
-(`skylight_scratchpad_dir`, default `/root/skylight-scratchpad`) for chats that aren't tied
-to a project folder; point it at a real checkout instead once you know what you want the
-agent working against by default — Skylight only supports one `cwd` per running process, no
-per-session folder switching yet. Like goaly, the app has no auth of its own, so ufw only
-admits Caddy (`skylight_allowed_hosts` in `inventory/host_vars/devbox/vars.yml`).
-
-**Manual, one-time step (can't be Ansible-automated):** Skylight has no login flow of its
-own yet — it just reads whatever's already at `~/.pi/agent` (i.e. `/root/.pi/agent` on
-devbox). SSH into devbox as root and run `pi` interactively to log into a model provider
-before Skylight will be usable:
-
-```bash
-ssh devbox
-pi   # log into a model provider; Ctrl+C once done
-```
-
 ## DeepSeek Harness (ai)
 
 `ai` is an LXC on Titan (10.0.40.16, 2 cores/6GB/32GB) running the
 [`smanx/deepseek-harness`](https://hub.docker.com/r/smanx/deepseek-harness) image —
 DeepSeek's DSH coding-agent web UI — served at `https://ai.internal.thespragg.dev`
 (Caddy + the pre-existing AdGuard rewrite; this hostname previously fronted Skylight,
-above). It works on the code in `Media/code` — a dedicated ZFS dataset on Titan,
+now removed). It works on the code in `Media/code` — a dedicated ZFS dataset on Titan,
 bind-mounted into the LXC at `/code` (the Immich/Seafile mp0 pattern) and into the
 harness container at `/code` via the compose `working_dir`, since DSH uses its invoking
 directory as the workspace root. The image is the `devtools` variant (git/python/build
@@ -361,27 +319,6 @@ cp inventory/host_vars/ai/vault.yml.example inventory/host_vars/ai/vault.yml
 # edit inventory/host_vars/ai/vault.yml with real values, then:
 ansible-vault encrypt inventory/host_vars/ai/vault.yml
 ```
-
-## Goaly
-
-`goaly` is a personal time-and-earnings tracker (Node/Express, from the `../goaly` repo)
-in its own LXC on Titan (10.0.40.11, 1 core/1GB/8GB). It uses the shared Postgres LXC —
-the `goaly` database/user are declared in `inventory/host_vars/postgres/vars.yml`, and the
-same `vault_goaly_db_password` lives in both the postgres and goaly vaults. Provision it
-like any other Titan LXC:
-
-```bash
-cd terraform/titan && terraform apply
-ansible-playbook playbooks/goaly.yml
-```
-
-The playbook builds the release tarball locally from the checkout at `goaly_repo_dir`
-(default `../goaly` next to this repo; needs Node 22 + pnpm on your machine) via Goaly's
-`scripts/build-release.sh`, ships it to `/opt/goaly/releases/`, flips the `current`
-symlink, and restarts the systemd unit — re-running it deploys the latest local commit.
-Rollback is repointing the symlink at an older release and `systemctl restart goaly`.
-The app has no auth, so ufw only admits Caddy: it's served at
-`https://goaly.internal.thespragg.dev` (Caddy + AdGuard rewrite), not directly.
 
 ## Seafile
 
@@ -453,16 +390,6 @@ Apollo's management address is `10.0.10.2`; OPNsense MGMT is `10.0.10.1`.
 
 ```bash
 ansible-vault edit inventory/host_vars/<host>/vault.yml
-```
-
-`inventory/host_vars/ci/vault.yml` doesn't exist yet — copy
-`inventory/host_vars/ci/vault.yml.example`, fill in `vault_github_repo_pat` and
-`vault_ghcr_pat`, and encrypt it before `playbooks/ci.yml` can run:
-
-```bash
-cp inventory/host_vars/ci/vault.yml.example inventory/host_vars/ci/vault.yml
-# edit inventory/host_vars/ci/vault.yml with real values
-ansible-vault encrypt inventory/host_vars/ci/vault.yml
 ```
 
 ## UniFi Network automation

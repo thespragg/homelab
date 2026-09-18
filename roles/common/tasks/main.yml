@@ -20,8 +20,7 @@
     key_options: 'from="{{ devbox_ip }}"'
     state: present
   # devbox_ssh_public_key defaults to "" until devbox has generated its
-  # keypair (roles/devbox) - same bootstrap-order dependency as
-  # deploy_ci_public_key above.
+  # keypair (roles/devbox).
   when: devbox_ssh_public_key != ""
 
 - name: Update apt cache
@@ -85,7 +84,3 @@
     regexp: '^LANG='
     line: 'LANG=en_US.UTF-8'
     create: true
-
-- name: Configure the restricted deploy user for the blue/green deploy platform
-  import_tasks: deploy-user.yml
-  when: deploy_target_enabled | default(false)

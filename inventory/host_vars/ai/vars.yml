@@ -1,6 +1,6 @@
 # Caddy (10.0.40.4) fronts the harness at ai.internal.thespragg.dev - the
 # proxy's own Basic Auth is the auth layer, and ufw + DOCKER-USER keep
 # everyone but caddy off the published port. Add e.g. 10.0.40.10 (devbox)
-# here if direct non-proxied access is ever wanted (goaly precedent).
+# here if direct non-proxied access is ever wanted.
 ai_allowed_hosts:
   - 10.0.40.4

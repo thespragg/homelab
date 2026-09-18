@@ -8,21 +8,3 @@ caddy_cloudflare_api_token: "{{ vault_cloudflare_api_token }}"
 caddy_acme_email: ""
 caddy_domain: internal.thespragg.dev
 caddy_proxies: []
-
-# Blue/green switchable backends. Each entry: { name, host, initial_backend }.
-# One upstream snippet + Caddyfile site block is generated per entry - see
-# tasks/switchable_proxies.yml. Empty by default: additive to caddy_proxies/
-# caddy_dynamic_proxies, no existing app is switchable until added here.
-caddy_switchable_proxies: []
-caddy_upstreams_dir: "{{ caddy_config_dir }}/upstreams"
-
-# Restricted SSH account used by the ci LXC's deploy script to flip a
-# switchable app's backend (forced command only, see tasks/caddy_deploy_user.yml).
-caddy_deploy_user: caddy-deploy
-
-# Public key for caddy_deploy_user, generated on the ci LXC once it exists
-# (roles/ci, not yet built) and supplied here - same bootstrap-order
-# dependency as app_deploy_key in roles/app: this role can be applied with
-# the default empty string (no authorized_keys entry written) before the ci
-# LXC's keypair exists, then re-applied once it does.
-caddy_deploy_ci_public_key: ""

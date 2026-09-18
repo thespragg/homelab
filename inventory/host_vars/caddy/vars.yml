@@ -32,8 +32,6 @@ caddy_proxies:
     tls_insecure_skip_verify: true
   - name: photos
     backend: "10.0.40.13:2283"
-  - name: goaly
-    backend: "10.0.40.11:3001"
   - name: ai
     backend: "10.0.40.16:3080"
   - name: files

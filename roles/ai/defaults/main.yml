@@ -29,3 +29,17 @@ ai_workspace_location: /code
 
 ai_proxy_username: "{{ vault_ai_proxy_username }}"
 ai_proxy_password: "{{ vault_ai_proxy_password }}"
+
+# dsh-hostd: the host broker behind the dsh-hostctl plugin's stage tools (see
+# files/dsh-hostd/README.md). It is the harness container's only channel to
+# the host, and the compose file mounts its socket directory read-only.
+ai_hostd_enabled: true
+ai_hostd_dir: /opt/dsh-hostd
+ai_hostd_socket_dir: /var/lib/dsh-hostd/sock
+# Stage web UIs are published on this address, one port per stage from the
+# range below. Access is limited to ai_allowed_hosts plus the harness
+# container itself, by the DSH-HOSTD chain.
+ai_hostd_bind_address: "{{ ansible_host }}"
+ai_hostd_port_min: 3081
+ai_hostd_port_max: 3089
+ai_hostd_max_stages: 2

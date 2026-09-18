@@ -1,0 +1,55 @@
+# dsh-hostd, the narrow host broker for dsh harness stages
+# (files/dsh-hostd/README.md has the trust model). Deployed before the
+# compose stack so its socket directory exists before the harness container
+# bind-mounts it; otherwise Docker would create an empty directory there.
+
+- name: Create dsh-hostd directories
+  file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ ai_hostd_dir }}", mode: '0755' }
+    - { path: /etc/dsh-hostd, mode: '0755' }
+
+- name: Place dsh-hostd code and tests
+  copy:
+    src: dsh-hostd/
+    dest: "{{ ai_hostd_dir }}/"
+    mode: '0644'
+    directory_mode: '0755'
+  notify: Restart dsh-hostd
+
+- name: Place dsh-hostd config
+  template:
+    src: dsh-hostd-config.json.j2
+    dest: /etc/dsh-hostd/config.json
+    mode: '0644'
+  notify: Restart dsh-hostd
+
+- name: Place dsh-hostd CLI wrapper
+  copy:
+    dest: /usr/local/sbin/dsh-hostd
+    mode: '0755'
+    content: |
+      #!/bin/sh
+      exec /usr/bin/python3 -I {{ ai_hostd_dir }}/dsh_hostd.py "$@"
+
+- name: Place dsh-hostd systemd unit
+  copy:
+    src: dsh-hostd.service
+    dest: /etc/systemd/system/dsh-hostd.service
+    mode: '0644'
+  notify: Restart dsh-hostd
+
+- name: Enable and start dsh-hostd
+  systemd:
+    name: dsh-hostd
+    state: started
+    enabled: yes
+    daemon_reload: yes
+
+# A changed unit, code or config must be live before the harness container is
+# (re)created against the socket, not at the end of the play.
+- name: Apply pending dsh-hostd restart
+  meta: flush_handlers

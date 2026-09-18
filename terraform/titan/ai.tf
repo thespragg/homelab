@@ -37,8 +37,8 @@ resource "proxmox_virtual_environment_container" "ai" {
   memory {
     dedicated = 6144
     # The harness drives .NET builds in /code - Roslyn/NuGet restores spike
-    # well past the idle web-UI footprint in a way seafile/goaly's flat
-    # services don't.
+    # well past the idle web-UI footprint in a way seafile's flat services
+    # don't.
     swap = 2048
   }
 

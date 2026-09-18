@@ -1,26 +1,8 @@
-# Public half of the `deploy` SSH keypair generated on the ci LXC
-# (roles/ci, ci_deploy_key_path). Defaults to "" - the ci LXC has to run at
-# least once and generate that keypair before its public half exists to put
-# here, so this stays a no-op (authorized_key task skipped, see
-# tasks/deploy-user.yml) until a human copies it into this host's host_vars.
-deploy_ci_public_key: ""
-
-# The ci LXC's own address (inventory/hosts.yml, ci_runner group) - the only
-# source deploy-user.yml admits, both over SSH (sshd Match) and via ufw for
-# the app's blue/green port range.
-deploy_ci_ip: 10.0.40.12
-
-# deploy_ports_blue / deploy_ports_green have no default here on purpose -
-# they're the app's own two swap-slot ports and must be set per host in
-# host_vars before deploy_target_enabled is flipped on. See the assert at
-# the top of tasks/deploy-user.yml for the failure mode if they're missing.
-
 # Public half of devbox's dedicated fleet-access SSH keypair (roles/devbox,
 # generated at /root/.ssh/id_ed25519_fleet - separate from devbox's GitHub
 # key so a compromise of one doesn't hand over the other). Defaults to "" -
 # devbox has to run at least once and generate that keypair before its
-# public half exists to put here, same bootstrap-order dependency as
-# deploy_ci_public_key above. Set this in inventory/group_vars/all/vars.yaml
+# public half exists to put here. Set this in inventory/group_vars/all/vars.yaml
 # (not a per-host var) since it's meant to unlock every host, not one app box.
 devbox_ssh_public_key: ""
 

@@ -1,8 +1,6 @@
 proxmox_paperless_container_id: 123
-proxmox_goaly_container_id: 125
 proxmox_immich_container_id: 127
 proxmox_seafile_container_id: 128
-proxmox_gitolite_container_id: 129
 proxmox_ai_container_id: 130
 proxmox_devbox_container_id: 131
 

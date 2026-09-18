@@ -1,3 +1,9 @@
 - name: Reload ufw
   ufw:
     state: reloaded
+
+- name: Restart dsh-hostd
+  systemd:
+    name: dsh-hostd
+    state: restarted
+    daemon_reload: yes

@@ -14,12 +14,12 @@ variable "ssh_public_keys" {
     # devbox has no key valid on a container fresh out of `terraform apply`:
     # it doesn't hold either personal key above, and its own fleet key only
     # gets added by the *first* common role run against a host, which
-    # itself needs SSH access to already exist. Discovered when gitolite's
-    # container needed a manual `pct exec` backfill for this exact gap
-    # (see playbooks/gitolite.yml) - added here so it doesn't recur for the
-    # next new host. ignore_changes on initialization[0].user_account (see
-    # each container resource) means this only affects containers created
-    # from here on, not a retroactive change to existing ones.
+    # itself needs SSH access to already exist. Discovered when a
+    # since-decommissioned container needed a manual `pct exec` backfill for
+    # this exact gap - added here so it doesn't recur for the next new host.
+    # ignore_changes on initialization[0].user_account (see each container
+    # resource) means this only affects containers created from here on, not
+    # a retroactive change to existing ones.
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM+eicVY3Lhrn0KCFKMJ0u58lg7ZEyrZF73zxhjaCuYW root@devbox (fleet access)",
   ]
 }

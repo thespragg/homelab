@@ -9,7 +9,7 @@ resource "proxmox_virtual_environment_container" "immich" {
 
   # keyctl (unlike nesting) can only be set by root@pam, not by the terraform
   # API token, so Ansible manages it via pct (playbooks/immich.yml), same
-  # pattern as paperless.tf/goaly.tf. The mp0 bind mount below has the same
+  # pattern as paperless.tf. The mp0 bind mount below has the same
   # root@pam restriction (confirmed via a failed apply: "mount point type
   # bind is only allowed for root@pam") so it's also Ansible-managed, not
   # declared here.

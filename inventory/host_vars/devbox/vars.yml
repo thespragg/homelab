@@ -16,8 +16,3 @@ devbox_git_user_email: alistair.spragg@gmail.com
 devbox_lan_allowed_hosts:
   - 10.0.20.0/24
   - 10.0.40.4
-
-# Caddy (10.0.40.4) fronts skylight at ai.internal.thespragg.dev; same
-# no-app-auth/ufw-restricted-to-Caddy posture as goaly.
-skylight_allowed_hosts:
-  - 10.0.40.4

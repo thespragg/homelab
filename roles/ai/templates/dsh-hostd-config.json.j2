@@ -1,0 +1,11 @@
+{{ {
+  "prod_container": "ai_harness",
+  "prod_data_mount": "/root/.dsh",
+  "source_root": ai_workspace_location,
+  "socket_dir": ai_hostd_socket_dir,
+  "bind_address": ai_hostd_bind_address,
+  "port_min": ai_hostd_port_min | int,
+  "port_max": ai_hostd_port_max | int,
+  "allowed_sources": ai_allowed_hosts,
+  "max_stages": ai_hostd_max_stages | int
+} | to_nice_json }}

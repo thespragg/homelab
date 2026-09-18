@@ -53,6 +53,10 @@
     state: directory
     mode: '0755'
 
+- name: Deploy dsh-hostd (stage broker)
+  include_tasks: dsh_hostd.yml
+  when: ai_hostd_enabled | bool
+
 - name: Place Dockerfile (DSH base + .NET SDK overlay)
   template:
     src: Dockerfile.j2
@@ -63,7 +67,8 @@
   template:
     src: docker-compose.yml.j2
     dest: "{{ ai_dir }}/docker-compose.yml"
-    mode: '0644'
+    # Holds the proxy password.
+    mode: '0600'
   no_log: true
 
 - name: Allow ai through firewall
@@ -78,18 +83,37 @@
     src: "{{ item }}"
   loop: "{{ ai_allowed_hosts }}"
 
-- name: Restrict ai's published port to allowed hosts in DOCKER-USER
+- name: Restrict published ports to allowed hosts in DOCKER-USER
   # DOCKER-USER is the chain Docker guarantees runs before its own
   # per-container ACCEPT rules - the only place a rule can actually restrict
   # a docker-published port. Same pattern as roles/seafile +
   # roles/immich, including templating into ufw's after.rules to avoid a
   # second, conflicting persistence mechanism (iptables-persistent Conflicts:
   # ufw).
+  #
+  # ufw loads after.rules with `iptables-restore --noflush`, so plain -A lines
+  # were appended again on every reload (six copies had piled up). Declaring
+  # the chains makes that restore flush and refill them atomically instead.
+  # This block therefore owns all of DOCKER-USER on this host, including the
+  # dsh-hostd jumps: the DSH-HOSTD chain here is the fail-closed baseline
+  # (allowed hosts only), and dsh-hostd adds the harness container's IP on
+  # top within a minute. The rules match the original destination port
+  # (conntrack), because DOCKER-USER sees packets after DNAT.
   blockinfile:
     path: /etc/ufw/after.rules
     marker: "# {mark} ANSIBLE MANAGED BLOCK - ai DOCKER-USER"
     insertbefore: "^COMMIT"
     block: |
+      :DOCKER-USER - [0:0]
+      {% if ai_hostd_enabled | bool %}
+      :DSH-HOSTD - [0:0]
+      -A DOCKER-USER -p tcp -m conntrack --ctdir ORIGINAL --ctorigdstport {{ ai_hostd_port_min }}:{{ ai_hostd_port_max }} -j DSH-HOSTD
+      -A DOCKER-USER -p tcp -m tcp --dport {{ ai_hostd_port_min }}:{{ ai_hostd_port_max }} -m conntrack --ctdir ORIGINAL -j DSH-HOSTD
+      {% for host in ai_allowed_hosts %}
+      -A DSH-HOSTD -s {{ host }} -j RETURN
+      {% endfor %}
+      -A DSH-HOSTD -j DROP
+      {% endif %}
       {% for host in ai_allowed_hosts %}
       -A DOCKER-USER -p tcp -s {{ host }} --dport {{ ai_port }} -j ACCEPT
       {% endfor %}

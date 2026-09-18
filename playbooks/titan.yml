@@ -4,9 +4,6 @@
 - import_playbook: monitoring.yml
 - import_playbook: osrs-clan-bot.yml
 - import_playbook: devbox.yml
-- import_playbook: skylight.yml
-- import_playbook: goaly.yml
 - import_playbook: immich.yml
-- import_playbook: ci.yml
 - import_playbook: seafile.yml
 - import_playbook: ai.yml

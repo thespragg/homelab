@@ -95,22 +95,3 @@
 }
 
 {% endfor %}
-{% for item in caddy_switchable_proxies | default([]) %}
-# Blue/green switchable backend for {{ item.name }}. The reverse_proxy target
-# lives in {{ caddy_upstreams_dir }}/{{ item.name }}.conf, seeded here with
-# item.initial_backend but overwritten out-of-band by caddy-set-upstream.sh
-# as the deploy script flips blue/green - Ansible only ever writes the
-# initial value (see tasks/switchable_proxies.yml). Import paths are
-# resolved relative to this Caddyfile, so "upstreams/..." here means
-# {{ caddy_upstreams_dir }}/....
-{{ item.host }} {
-	tls {
-		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
-	}
-
-	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
-
-	import upstreams/{{ item.name }}.conf
-}
-
-{% endfor %}
